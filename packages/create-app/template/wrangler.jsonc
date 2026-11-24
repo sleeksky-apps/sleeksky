@@ -1,0 +1,9 @@
+// Local development and a standalone deploy. On the platform, SleekSky uploads the same code with its own bindings
+// (DB, SKY) and variables (APP_ID, CONSOLE_URL, …): see https://apps.sleeksky.com/docs/runtime.
+{
+  "name": "{{id}}",
+  "main": "src/index.js",
+  "compatibility_date": "2025-09-01",
+  "d1_databases": [{ "binding": "DB", "database_name": "{{id}}", "database_id": "local", "migrations_dir": "migrations" }],
+  "vars": { "DEV_SIGNIN": "1" }
+}

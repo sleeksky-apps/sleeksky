@@ -1,0 +1,22 @@
+{
+  "name": "sleeksky",
+  "version": "0.0.1",
+  "description": "SleekSky's command-line tool. Install @sleeksky/cli.",
+  "bin": {
+    "sleeksky": "bin/sleeksky.js"
+  },
+  "files": [
+    "bin",
+    "README.md"
+  ],
+  "homepage": "https://www.npmjs.com/package/@sleeksky/cli",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sleeksky-apps/sleeksky.git",
+    "directory": "packages/sleeksky"
+  },
+  "bugs": {
+    "url": "https://github.com/sleeksky-apps/sleeksky/issues"
+  }
+}

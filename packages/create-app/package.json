@@ -1,0 +1,36 @@
+{
+  "name": "@sleeksky/create-app",
+  "version": "0.1.0",
+  "description": "Start a new SleekSky app: npm create @sleeksky/app my-app",
+  "type": "module",
+  "bin": {
+    "create-app": "bin/create-app.js"
+  },
+  "files": [
+    "bin",
+    "template",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "sleeksky",
+    "cloudflare",
+    "workers",
+    "create"
+  ],
+  "homepage": "https://apps.sleeksky.com/docs",
+  "license": "UNLICENSED",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sleeksky-apps/sleeksky.git",
+    "directory": "packages/create-app"
+  },
+  "bugs": {
+    "url": "https://github.com/sleeksky-apps/sleeksky/issues"
+  }
+}

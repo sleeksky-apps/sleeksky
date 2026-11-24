@@ -1,0 +1,36 @@
+{
+  "name": "@sleeksky/cli",
+  "version": "0.1.0",
+  "description": "Publish apps to the SleekSky platform: releases and app secrets.",
+  "type": "module",
+  "bin": {
+    "sleeksky": "bin/sleeksky.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "sleeksky",
+    "cloudflare",
+    "workers",
+    "cli"
+  ],
+  "homepage": "https://apps.sleeksky.com/docs",
+  "license": "UNLICENSED",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sleeksky-apps/sleeksky.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/sleeksky-apps/sleeksky/issues"
+  }
+}

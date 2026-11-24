@@ -1,0 +1,13 @@
+{
+  "id": "{{id}}",
+  "name": "{{name}}",
+  "resources": { "d1": { "binding": "DB" } },
+  "platform_signin": true,
+  "signin_path": "/auth/start",
+  "schedules": [{ "every": "1h", "path": "/_platform/tick" }],
+  "products": [
+    { "id": "{{id}}", "name": "{{name}}",
+      "variants": [{ "id": "{{id}}-solo", "name": "Solo", "price": 5 }] }
+  ],
+  "release": { "config": "wrangler.jsonc" }
+}
