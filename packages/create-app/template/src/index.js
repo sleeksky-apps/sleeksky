@@ -17,10 +17,10 @@ export default {
       await env.DB.prepare("SELECT 1").first();
       return Response.json({ ok: true });
     }
-    // Only the platform reaches /_platform/* (outside requests get 404), so there's no token to check.
-    if (path.startsWith("/_platform/")) {
+    // Only the platform reaches /_sky/* (outside requests get 404), so there's no token to check.
+    if (path.startsWith("/_sky/")) {
       if (!onPlatform(env)) return new Response("Not found", { status: 404 });
-      if (path === "/_platform/tick" && req.method === "POST") return tick(env);
+      if (path === "/_sky/tick" && req.method === "POST") return tick(env);
       return new Response("Not found", { status: 404 });
     }
 
@@ -62,7 +62,7 @@ async function noteCopy(env, id) {
 }
 
 async function tick(env) {
-  // A schedule from sleeksky.json: POST /_platform/tick every hour. Do periodic work here.
+  // A schedule from sleeksky.json: POST /_sky/tick every hour. Do periodic work here.
   await env.DB.prepare("INSERT INTO ticks (at) VALUES (?)").bind(Date.now()).run();
   return Response.json({ ok: true });
 }

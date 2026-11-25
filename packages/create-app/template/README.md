@@ -14,7 +14,7 @@ npm run dev          # http://localhost:8787, signed in as a local developer
 |---|---|
 | `sleeksky.json` | The manifest: what the app is, what it uses (a D1 database), sign-in with the platform, an hourly schedule, and the product it's sold as. The platform reviews it. |
 | `wrangler.jsonc` | Local development. On the platform, SleekSky supplies the bindings. |
-| `src/index.js` | The app: `/_health`, `/_platform/tick` (the schedule), platform sign-in (`/auth/start`, `/auth/callback`), and a small notes page. |
+| `src/index.js` | The app: `/_health`, `/_sky/tick` (the schedule), platform sign-in (`/auth/start`, `/auth/callback`), and a small notes page. |
 | `migrations/` | The database schema. Migrations may only add (new tables and columns). |
 
 ## Publish
