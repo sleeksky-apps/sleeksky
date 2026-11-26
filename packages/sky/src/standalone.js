@@ -32,7 +32,8 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 /**
  * The app's own keys for the platform services. Default: env vars. Pass `keys(env)` to createSky when the app keeps
- * them somewhere else (its settings table). Returns { openrouter?: string, dataforseo?: { login, password } }.
+ * them somewhere else (its settings table). Returns { openrouter?: string, dataforseo?: { login, password } or the
+ * base64 of "login:password" }.
  */
 const envKeys = (env) => ({
   openrouter: env.OPENROUTER_API_KEY || null,
@@ -74,13 +75,18 @@ const SERVICES = {
     prefix: "/api/v1/",
     allow: (m, p) => m === "POST" && (p === "chat/completions" || p === "embeddings"),
     auth: (k) => k.openrouter && `Bearer ${k.openrouter}`,
+    // Like the platform's AI proxy: chat completions always report their usage (tokens and cost).
+    body: (p, buf) => {
+      if (p !== "chat/completions") return buf;
+      try { return JSON.stringify({ ...JSON.parse(new TextDecoder().decode(buf)), usage: { include: true } }); } catch { return buf; }
+    },
   },
   "api.dataforseo.com": {
     name: "dataforseo",
     prefix: "/v3/",
     // The same live endpoints the platform offers (cf-controller/src/proxy.ts).
     allow: (m, p) => m === "POST" && /^(dataforseo_labs|serp|keywords_data|on_page|backlinks)\/[a-z0-9_]+(\/[a-z0-9_]+){1,4}\/live(\/advanced|\/regular)?$/.test(p),
-    auth: (k) => k.dataforseo && `Basic ${btoa(`${k.dataforseo.login}:${k.dataforseo.password}`)}`,
+    auth: (k) => k.dataforseo && `Basic ${typeof k.dataforseo === "string" ? k.dataforseo : btoa(`${k.dataforseo.login}:${k.dataforseo.password}`)}`,
   },
 };
 const MAX_BODY = 256 * 1024;
@@ -88,28 +94,30 @@ const MAX_BODY = 256 * 1024;
 async function handle(req, env, options) {
   if (env.APP_ID) throw new HttpError("This is the stand-in for running on its own; on the platform, SKY is the platform's.", 403);
   const url = new URL(req.url), m = req.method, path = url.pathname;
-  const keys = (await options.keys?.(env)) ?? envKeys(env);
+  const keysOf = async () => (options.keys ? (await options.keys(env)) ?? {} : envKeys(env));
 
   // Platform services at their own URLs, with the app's own keys.
   const svc = SERVICES[url.hostname];
   if (svc) {
     const sub = path.startsWith(svc.prefix) ? path.slice(svc.prefix.length) : null;
     if (sub === null || !svc.allow(m, sub)) throw new HttpError(`That ${svc.name} endpoint isn't available.`, 404);
-    const auth = svc.auth(keys);
+    const auth = svc.auth(await keysOf());
     if (!auth) throw new HttpError(`No ${svc.name} key is set up for this app.`, 503);
     const body = await req.arrayBuffer();
     if (body.byteLength > MAX_BODY) throw new HttpError("Request body too large.", 413);
-    return fetch(req.url, { method: m, headers: { authorization: auth, "content-type": req.headers.get("content-type") || "application/json" }, body });
+    // Whatever key the app sent is dropped, as on the platform.
+    return fetch(req.url, { method: m, headers: { authorization: auth, "content-type": req.headers.get("content-type") || "application/json" }, body: svc.body ? svc.body(sub, body) : body });
   }
   if (url.hostname !== "sky") throw new HttpError("That service isn't available through SKY.", 404);
 
   if (path === "/api/app/init" && m === "GET") {
-    const services = [];
+    const keys = await keysOf(), services = [];
     if (keys.openrouter) services.push("ai");
     if (keys.dataforseo) services.push("dataforseo");
     return json({
       app: { id: env.SKY_APP_ID || "local", name: options.name || env.APP_NAME || "My app", subdomain: null, product: null, account: null },
-      services, allowance: null, storage: "ok", managed: [], ttl: 300,
+      // A short ttl: answering is local and cheap, and a key saved in the app's settings should show up soon.
+      services, allowance: null, storage: "ok", managed: [], ttl: 30,
     });
   }
 
@@ -149,12 +157,13 @@ async function handle(req, env, options) {
     if (!env.CF_ACCOUNT_ID || !env.CF_ANALYTICS_TOKEN) throw new HttpError("Analytics reading isn't set up: set CF_ACCOUNT_ID and CF_ANALYTICS_TOKEN.", 503);
     let datasets = {};
     try { datasets = JSON.parse(env.SKY_DATASETS || "{}"); } catch { throw new HttpError("SKY_DATASETS isn't valid JSON.", 500); }
+    datasets = { ...((await options.datasets?.(env)) ?? {}), ...datasets };
     const names = [...new Set([...Object.keys(datasets), ...(options.analytics ?? [])])];
     const bindings = Object.fromEntries(names.map((n) => [n, datasets[n] || n.toLowerCase()]));
     let sql;
     try { sql = scopeSql(String((await readJson(req)).sql ?? ""), bindings); } catch (e) { throw new HttpError(e.message, 400); }
     const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/analytics_engine/sql`, {
-      method: "POST", headers: { authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` }, body: sql,
+      method: "POST", headers: { authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` }, body: `${sql} FORMAT JSON`,
     });
     const text = await r.text();
     if (!r.ok) throw new HttpError(`Analytics query failed: ${text.slice(0, 300)}`, r.status >= 500 ? 502 : 400);
@@ -172,11 +181,12 @@ async function handle(req, env, options) {
 
 /**
  * A Sky entrypoint with options:
- * - keys(env): the app's own service keys, { openrouter?: string, dataforseo?: { login, password } } (default: env vars
- *   OPENROUTER_API_KEY, DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD).
+ * - keys(env): the app's own service keys, { openrouter?: string, dataforseo?: { login, password } or base64 of
+ *   "login:password" } (default: env vars OPENROUTER_API_KEY, DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD).
  * - mail(env, { to, subject, text }): send an email (default: Resend with RESEND_API_KEY and MAIL_FROM).
  * - name: the app's name in init and emails (default: env.APP_NAME).
  * - analytics: the app's analytics_engine binding names, for analytics/sql (or SKY_DATASETS: {"BINDING":"dataset"}).
+ * - datasets(env): { BINDING: "dataset" } for analytics/sql, when the dataset names come from the app's own settings.
  */
 export function createSky(options = {}) {
   return class Sky extends WorkerEntrypoint {

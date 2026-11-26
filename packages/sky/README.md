@@ -30,11 +30,11 @@ export default withSky(app, { schedules: manifest.schedules, name: manifest.name
 
 | SKY call | Running on its own |
 |---|---|
-| `GET https://sky/api/app/init` | `app` from `APP_NAME` (id `local`, or `SKY_APP_ID`); `services` = those with keys; `allowance: null`; `storage: "ok"`; `managed: []` |
-| `https://openrouter.ai/api/v1/…`, `https://api.dataforseo.com/v3/…` | The same endpoints the platform offers, with your keys; no key → `503` |
+| `GET https://sky/api/app/init` | `app` from `APP_NAME` (id `local`, or `SKY_APP_ID`); `services` = those with keys; `allowance: null`; `storage: "ok"`; `managed: []`; `ttl: 30`, so a newly saved key shows up soon (`forgetSkyInfo()` for at once) |
+| `https://openrouter.ai/api/v1/…`, `https://api.dataforseo.com/v3/…` | The same endpoints the platform offers, with your keys; no key → `503`. Chat completions report their usage, as on the platform |
 | `POST https://sky/auth/token` | Swaps a code from the sign-in page below |
 | `POST https://sky/api/app/mail/signin-code` | Sends with `mail` (Resend by default) |
-| `POST https://sky/api/app/analytics/sql` | The platform's query rules, then the Analytics Engine SQL API |
+| `POST https://sky/api/app/analytics/sql` | The platform's query rules, then the Analytics Engine SQL API (`FORMAT JSON`, as on the platform) |
 | `cache/invalidate`, `signins/remove` | `200`, nothing to do |
 | `domains` | `501`: set up domains in your own Cloudflare account |
 
@@ -55,9 +55,18 @@ you in straight away as an owner.
 | `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN`, `SKY_DATASETS` | Reading Analytics Engine; `SKY_DATASETS` maps binding to dataset (`{"PAGEVIEWS":"my_pageviews"}`). |
 | `APP_NAME`, `APP_URL` | Shown in init and emails; the origin used when running schedules. |
 
-Keys kept somewhere else (the app's own settings table):
+Keys and datasets kept somewhere else (the app's own settings table):
 
 ```js
 import { createSky } from "@sleeksky/sky/standalone";
-export const Sky = createSky({ keys: async (env) => ({ openrouter: await mySetting(env, "openrouter_key") }) });
+export const Sky = createSky({
+  keys: async (env) => ({
+    openrouter: await mySetting(env, "openrouter_key"),
+    dataforseo: await mySetting(env, "dataforseo_auth"), // { login, password }, or base64 of "login:password"
+  }),
+  analytics: ["PAGEVIEWS"],                                // the app's analytics_engine bindings
+  datasets: (env) => ({ PAGEVIEWS: env.ANALYTICS_DATASET }), // binding → dataset (SKY_DATASETS wins)
+});
 ```
+
+SleekSite (`sleeksite-app/src/sky.ts`) is a full example.

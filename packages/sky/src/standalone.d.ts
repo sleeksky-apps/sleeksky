@@ -2,7 +2,8 @@ import type { WorkerEntrypoint } from "cloudflare:workers";
 
 export interface SkyKeys {
   openrouter?: string | null;
-  dataforseo?: { login: string; password: string } | null;
+  /** { login, password }, or the base64 of "login:password". */
+  dataforseo?: { login: string; password: string } | string | null;
 }
 
 export interface SkyOptions {
@@ -14,6 +15,8 @@ export interface SkyOptions {
   name?: string;
   /** The app's analytics_engine binding names, for analytics/sql (or SKY_DATASETS: {"BINDING":"dataset"}). */
   analytics?: string[];
+  /** { BINDING: "dataset" } for analytics/sql (SKY_DATASETS, when set, wins). */
+  datasets?: (env: any) => Record<string, string> | Promise<Record<string, string>>;
 }
 
 /** The SKY binding's stand-in: bind SKY to this Worker's own "Sky" entrypoint when running on its own. */
