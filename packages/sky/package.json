@@ -1,18 +1,41 @@
 {
   "name": "@sleeksky/sky",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The SKY binding for SleekSky apps: a client for the platform API, and a stand-in so the same app runs on its own.",
   "type": "module",
   "exports": {
-    ".": { "types": "./src/index.d.ts", "default": "./src/index.js" },
-    "./standalone": { "types": "./src/standalone.d.ts", "default": "./src/standalone.js" }
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./standalone": {
+      "types": "./src/standalone.d.ts",
+      "default": "./src/standalone.js"
+    }
   },
-  "files": ["src", "README.md"],
-  "engines": { "node": ">=20" },
-  "keywords": ["sleeksky", "cloudflare", "workers"],
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "sleeksky",
+    "cloudflare",
+    "workers"
+  ],
   "homepage": "https://apps.sleeksky.com/docs",
   "license": "UNLICENSED",
-  "publishConfig": { "access": "public" },
-  "repository": { "type": "git", "url": "git+https://github.com/sleeksky-apps/sleeksky.git", "directory": "packages/sky" },
-  "bugs": { "url": "https://github.com/sleeksky-apps/sleeksky/issues" }
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sleeksky-apps/sleeksky.git",
+    "directory": "packages/sky"
+  },
+  "bugs": {
+    "url": "https://github.com/sleeksky-apps/sleeksky/issues"
+  }
 }
