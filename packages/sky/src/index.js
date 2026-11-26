@@ -1,0 +1,81 @@
+// @sleeksky/sky: an app's calls to the platform over its SKY binding.
+//
+// On the platform, SKY is the controller's Gateway: it knows which app is calling, so no key or token is sent. Running
+// on its own, SKY is the app's own `Sky` entrypoint from "@sleeksky/sky/standalone", which answers the same calls with
+// the app's own keys. Either way the app calls env.SKY the same way, and this client works with both.
+
+const ORIGIN = "https://sky";
+
+/** A failed call to the platform: `status` is the HTTP status, `data` the JSON body (with the platform's `error`). */
+export class SkyError extends Error {
+  constructor(message, status = 502, data = {}) {
+    super(message);
+    this.name = "SkyError";
+    this.status = status;
+    this.data = data;
+  }
+}
+
+/**
+ * One call to the platform API: `path` like "/api/app/init" or "/auth/token". Sends `body` as JSON; the method is GET
+ * without a body and POST with one, unless given. Resolves to the JSON answer; throws SkyError with the platform's
+ * message (status 503 when it can't be reached).
+ */
+export async function sky(env, path, { method, body, timeout = 8_000 } = {}) {
+  if (!env?.SKY) throw new SkyError("This app has no SKY binding. Running on its own, bind SKY to the Sky entrypoint from @sleeksky/sky/standalone.", 503);
+  let res;
+  try {
+    res = await env.SKY.fetch(ORIGIN + path, {
+      method: method || (body === undefined ? "GET" : "POST"),
+      headers: body === undefined ? {} : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeout),
+    });
+  } catch {
+    throw new SkyError("Couldn't reach the platform right now. Please try again in a minute.", 503);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new SkyError(String(data.error || `The platform answered ${res.status}.`), res.status, data);
+  return data;
+}
+
+let info = null; // { at, ttl, data }
+let asking = null;
+
+/**
+ * What the platform says about this app (GET /api/app/init): who it is, the services it may use, the AI allowance and
+ * its storage state. Cached in this isolate for the `ttl` it gives. If it can't be reached, the last answer is kept
+ * (or null) and it's asked again after a minute.
+ */
+export async function skyInfo(env) {
+  if (!env?.SKY) return null;
+  if (!info || Date.now() - info.at > info.ttl * 1000) {
+    asking ??= sky(env, "/api/app/init")
+      .then((d) => { info = { at: Date.now(), ttl: Number(d.ttl) || 300, data: d }; })
+      .catch((e) => {
+        console.error(`[sky] init: ${e.message}`);
+        info = info ? { ...info, at: Date.now() - info.ttl * 1000 + 60_000 } : { at: Date.now(), ttl: 60, data: null };
+      })
+      .finally(() => { asking = null; });
+    await asking;
+  }
+  return info?.data ?? null;
+}
+
+/** Whether a service ("ai", "dataforseo", …) can be used right now. */
+export async function skyHas(env, service) {
+  return !!(await skyInfo(env))?.services?.includes(service);
+}
+
+/**
+ * Whether the platform runs `what` for this app ("domains", "edge_cache", "billing"). Off the platform, none. Platforms
+ * that don't say yet (no `managed` in init) manage all three.
+ */
+export async function skyManages(env, what) {
+  const i = await skyInfo(env);
+  if (!i) return false;
+  return (i.managed ?? ["domains", "edge_cache", "billing"]).includes(what);
+}
+
+/** Forget the cached init (tests, or after a change the app made itself). */
+export function forgetSkyInfo() { info = null; }

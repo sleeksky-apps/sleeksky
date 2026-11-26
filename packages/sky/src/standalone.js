@@ -1,0 +1,315 @@
+// @sleeksky/sky/standalone: the platform's side of SKY, for an app running on its own (local development, or a
+// self-hosted deploy), so the app's code is the same with and without the platform. PLAN-sky-stub.md.
+//
+//   // src/index.js
+//   import { withSky } from "@sleeksky/sky/standalone";
+//   import manifest from "../sleeksky.json";
+//   export { Sky } from "@sleeksky/sky/standalone";
+//   export default withSky(app, { schedules: manifest.schedules });
+//
+//   // wrangler.jsonc (only for running on its own: the platform sets its own SKY and never reads this file)
+//   "services": [{ "binding": "SKY", "service": "<this worker's name>", "entrypoint": "Sky" }],
+//   "triggers": { "crons": ["*/15 * * * *"] }
+//
+// - Sky: a WorkerEntrypoint answering the SKY calls (https://sky/... and the platform services' URLs) with the app's
+//   own keys. createSky({ keys, mail, name }) makes one with options.
+// - withSky: wraps the app's default export. Off the platform it serves the sign-in page apps send people to
+//   (CONSOLE_URL/auth), refuses outside requests to /_sky/*, and runs sleeksky.json schedules from a cron. On the
+//   platform (APP_ID set) it changes nothing.
+
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { scopeSql } from "./scope-sql.js";
+import { devSignin, isLocal, isOwner, secretOf, sign, verify } from "./tokens.js";
+
+class HttpError extends Error {
+  constructor(message, status = 400) { super(message); this.status = status; }
+}
+const json = (data, status = 200) => Response.json(data, { status });
+const readJson = async (req) => { try { return await req.json(); } catch { return {}; } };
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+// ---------------------------------------------------------------- keys and mail
+
+/**
+ * The app's own keys for the platform services. Default: env vars. Pass `keys(env)` to createSky when the app keeps
+ * them somewhere else (its settings table). Returns { openrouter?: string, dataforseo?: { login, password } }.
+ */
+const envKeys = (env) => ({
+  openrouter: env.OPENROUTER_API_KEY || null,
+  dataforseo: env.DATAFORSEO_LOGIN && env.DATAFORSEO_PASSWORD ? { login: env.DATAFORSEO_LOGIN, password: env.DATAFORSEO_PASSWORD } : null,
+});
+
+/** Default mail: Resend with RESEND_API_KEY and MAIL_FROM; otherwise, on a local address, the message is logged. */
+async function defaultMail(env, msg) {
+  if (env.RESEND_API_KEY && env.MAIL_FROM) {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
+      body: JSON.stringify({ from: env.MAIL_FROM, to: [msg.to], subject: msg.subject, text: msg.text }),
+    });
+    if (!r.ok) throw new HttpError(`Couldn't send the email (Resend answered ${r.status}).`, 502);
+    return;
+  }
+  if (msg.local) {
+    console.log(`[sky] email to ${msg.to}: ${msg.subject}\n${msg.text}`);
+    return;
+  }
+  throw new HttpError("This app can't send email: set RESEND_API_KEY and MAIL_FROM, or pass mail() to createSky.", 503);
+}
+
+// A few emails per address per isolate, so the sign-in page can't be used to flood someone's inbox.
+const sent = new Map();
+function mailAllowed(to) {
+  const now = Date.now(), recent = (sent.get(to) || []).filter((t) => now - t < 600_000);
+  if (recent.length >= 3) return false;
+  sent.set(to, [...recent, now]);
+  return true;
+}
+
+// ---------------------------------------------------------------- the Sky entrypoint
+
+const SERVICES = {
+  "openrouter.ai": {
+    name: "openrouter",
+    prefix: "/api/v1/",
+    allow: (m, p) => m === "POST" && (p === "chat/completions" || p === "embeddings"),
+    auth: (k) => k.openrouter && `Bearer ${k.openrouter}`,
+  },
+  "api.dataforseo.com": {
+    name: "dataforseo",
+    prefix: "/v3/",
+    // The same live endpoints the platform offers (cf-controller/src/proxy.ts).
+    allow: (m, p) => m === "POST" && /^(dataforseo_labs|serp|keywords_data|on_page|backlinks)\/[a-z0-9_]+(\/[a-z0-9_]+){1,4}\/live(\/advanced|\/regular)?$/.test(p),
+    auth: (k) => k.dataforseo && `Basic ${btoa(`${k.dataforseo.login}:${k.dataforseo.password}`)}`,
+  },
+};
+const MAX_BODY = 256 * 1024;
+
+async function handle(req, env, options) {
+  if (env.APP_ID) throw new HttpError("This is the stand-in for running on its own; on the platform, SKY is the platform's.", 403);
+  const url = new URL(req.url), m = req.method, path = url.pathname;
+  const keys = (await options.keys?.(env)) ?? envKeys(env);
+
+  // Platform services at their own URLs, with the app's own keys.
+  const svc = SERVICES[url.hostname];
+  if (svc) {
+    const sub = path.startsWith(svc.prefix) ? path.slice(svc.prefix.length) : null;
+    if (sub === null || !svc.allow(m, sub)) throw new HttpError(`That ${svc.name} endpoint isn't available.`, 404);
+    const auth = svc.auth(keys);
+    if (!auth) throw new HttpError(`No ${svc.name} key is set up for this app.`, 503);
+    const body = await req.arrayBuffer();
+    if (body.byteLength > MAX_BODY) throw new HttpError("Request body too large.", 413);
+    return fetch(req.url, { method: m, headers: { authorization: auth, "content-type": req.headers.get("content-type") || "application/json" }, body });
+  }
+  if (url.hostname !== "sky") throw new HttpError("That service isn't available through SKY.", 404);
+
+  if (path === "/api/app/init" && m === "GET") {
+    const services = [];
+    if (keys.openrouter) services.push("ai");
+    if (keys.dataforseo) services.push("dataforseo");
+    return json({
+      app: { id: env.SKY_APP_ID || "local", name: options.name || env.APP_NAME || "My app", subdomain: null, product: null, account: null },
+      services, allowance: null, storage: "ok", managed: [], ttl: 300,
+    });
+  }
+
+  if (path === "/auth/token" && m === "POST") {
+    const b = await readJson(req);
+    const redirect = String(b.redirect || "");
+    let dev = false;
+    try { dev = devSignin(env, redirect); } catch { throw new HttpError("redirect is required"); }
+    const secret = secretOf(env, dev);
+    const p = secret && (await verify(secret, b.code, "auth"));
+    if (!p || p.redirect !== redirect) throw new HttpError("That sign-in code isn't valid, or has expired. Please sign in again.", 400);
+    return json({ email: p.email, name: p.name ?? null, owner: !!p.owner, staff: false });
+  }
+
+  if (path === "/api/app/mail/signin-code" && m === "POST") {
+    const b = await readJson(req);
+    const email = String(b.email || "").trim().toLowerCase(), code = String(b.code || "");
+    if (!EMAIL_RE.test(email) || !/^\d{6}$/.test(code)) throw new HttpError("email and a 6-digit code are required");
+    if (!mailAllowed(email)) throw new HttpError("Too many codes for that email. Wait a few minutes and try again.", 429);
+    const site = String(b.siteName || options.name || env.APP_NAME || "this app").replace(/[\r\n]+/g, " ").slice(0, 80);
+    await (options.mail ?? defaultMail)(env, {
+      to: email, subject: `${code} is your sign-in code for ${site}`, local: env.DEV_SIGNIN === "1",
+      text: `Your code to sign in to ${site} is:\n\n${code}\n\nIt works for 10 minutes. If you didn't ask for it, you can ignore this email.`,
+    });
+    return json({ ok: true });
+  }
+
+  // Only for withSky's sign-in page (not a platform call): send its sign-in link.
+  if (path === "/_standalone/mail" && m === "POST") {
+    const b = await readJson(req);
+    if (!mailAllowed(b.to)) throw new HttpError("Too many emails to that address. Wait a few minutes and try again.", 429);
+    await (options.mail ?? defaultMail)(env, { to: b.to, subject: b.subject, text: b.text, local: !!b.local });
+    return json({ ok: true });
+  }
+
+  if (path === "/api/app/analytics/sql" && m === "POST") {
+    if (!env.CF_ACCOUNT_ID || !env.CF_ANALYTICS_TOKEN) throw new HttpError("Analytics reading isn't set up: set CF_ACCOUNT_ID and CF_ANALYTICS_TOKEN.", 503);
+    let datasets = {};
+    try { datasets = JSON.parse(env.SKY_DATASETS || "{}"); } catch { throw new HttpError("SKY_DATASETS isn't valid JSON.", 500); }
+    const names = [...new Set([...Object.keys(datasets), ...(options.analytics ?? [])])];
+    const bindings = Object.fromEntries(names.map((n) => [n, datasets[n] || n.toLowerCase()]));
+    let sql;
+    try { sql = scopeSql(String((await readJson(req)).sql ?? ""), bindings); } catch (e) { throw new HttpError(e.message, 400); }
+    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/analytics_engine/sql`, {
+      method: "POST", headers: { authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` }, body: sql,
+    });
+    const text = await r.text();
+    if (!r.ok) throw new HttpError(`Analytics query failed: ${text.slice(0, 300)}`, r.status >= 500 ? 502 : 400);
+    return new Response(text, { headers: { "content-type": "application/json" } });
+  }
+
+  // Nothing to do off the platform: there's no edge cache, and no "Your apps" list to take the app off.
+  if ((path === "/api/app/cache/invalidate" || path === "/api/app/signins/remove") && m === "POST") return json({ ok: true });
+
+  if (path === "/api/app/domains" || path.startsWith("/api/app/domains/"))
+    throw new HttpError("Running on its own, custom domains are set up in your own Cloudflare account.", 501);
+
+  throw new HttpError("Not found", 404);
+}
+
+/**
+ * A Sky entrypoint with options:
+ * - keys(env): the app's own service keys, { openrouter?: string, dataforseo?: { login, password } } (default: env vars
+ *   OPENROUTER_API_KEY, DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD).
+ * - mail(env, { to, subject, text }): send an email (default: Resend with RESEND_API_KEY and MAIL_FROM).
+ * - name: the app's name in init and emails (default: env.APP_NAME).
+ * - analytics: the app's analytics_engine binding names, for analytics/sql (or SKY_DATASETS: {"BINDING":"dataset"}).
+ */
+export function createSky(options = {}) {
+  return class Sky extends WorkerEntrypoint {
+    async fetch(req) {
+      try {
+        return await handle(req, this.env, options);
+      } catch (e) {
+        if (e instanceof HttpError) return json({ error: e.message }, e.status);
+        console.error(`[sky] ${req.method} ${req.url}: ${e?.stack || e}`);
+        return json({ error: "Something went wrong. Please try again." }, 500);
+      }
+    }
+  };
+}
+
+export const Sky = createSky();
+
+// ---------------------------------------------------------------- withSky: sign-in page and schedules
+
+const CONSOLE = "/_sky/console";
+const HANDLERS = ["queue", "email", "tail", "trace", "tailStream"];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+function page(title, body, status = 200) {
+  return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>${esc(title)}</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:380px;margin:12vh auto;padding:0 16px;color:#222}
+h1{font-size:1.3rem}input,button{font:inherit;padding:8px 10px;width:100%;box-sizing:border-box;margin:6px 0}
+button{cursor:pointer}p.note{color:#666;font-size:.9rem}</style></head><body>${body}</body></html>`,
+  { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY" } });
+}
+
+/** Where to send someone back: only this app's own origin. */
+function backTo(url, redirect) {
+  try {
+    const r = new URL(redirect);
+    return r.origin === url.origin ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+async function finish(env, redirect, state, who, dev) {
+  const code = await sign(secretOf(env, dev), { kind: "auth", ...who, redirect: redirect.toString() }, 120);
+  const to = new URL(redirect);
+  to.searchParams.set("code", code);
+  if (state) to.searchParams.set("state", state);
+  return new Response(null, { status: 302, headers: { location: to.toString(), "cache-control": "no-store" } });
+}
+
+/** The sign-in page apps send people to: what the platform's console /auth does, for one app. */
+async function console_(req, env, url, name) {
+  const dev = devSignin(env, url);
+  const secret = secretOf(env, dev);
+  if (!secret) return page("Sign-in isn't set up", "<h1>Sign-in isn't set up</h1><p>Set the <code>SKY_SECRET</code> secret (any long random string) and <code>OWNER_EMAILS</code>.</p>", 503);
+
+  // The link from the email.
+  if (url.pathname === `${CONSOLE}/link` && req.method === "GET") {
+    const p = await verify(secret, url.searchParams.get("t"), "link");
+    const redirect = p && backTo(url, p.redirect);
+    if (!redirect) return page("Link expired", "<h1>That link has expired</h1><p>Go back to the app and sign in again.</p>", 400);
+    return finish(env, redirect, p.state, { email: p.email, name: null, owner: isOwner(env, p.email, false) }, false);
+  }
+
+  if (url.pathname !== `${CONSOLE}/auth`) return new Response("Not found", { status: 404 });
+  const q = req.method === "POST" ? Object.fromEntries(await req.formData()) : Object.fromEntries(url.searchParams);
+  const redirect = backTo(url, String(q.redirect || ""));
+  if (!redirect) return page("Sign-in", "<h1>Sign-in</h1><p>This sign-in didn't come from this app. Go back to the app and try again.</p>", 400);
+  const state = String(q.state || "");
+  const form = (msg = "") => page(`Sign in to ${name}`, `<h1>Sign in to ${esc(name)}</h1>${msg}
+<form method="post" action="${CONSOLE}/auth"><input type="hidden" name="redirect" value="${esc(redirect)}"><input type="hidden" name="state" value="${esc(state)}">
+<input type="email" name="email" required autofocus placeholder="you@example.com" value="${dev ? "dev@localhost" : ""}">
+<button>${dev ? "Sign in" : "Email me a sign-in link"}</button></form>
+${dev ? '<p class="note">Development sign-in (DEV_SIGNIN=1 on a local address): no email, and you\'re an owner.</p>' : ""}`);
+
+  if (req.method !== "POST") return form();
+  const email = String(q.email || "").trim().toLowerCase();
+  if (!EMAIL_RE.test(email) && !(dev && email === "dev@localhost")) return form("<p>Enter a valid email.</p>");
+  if (dev) return finish(env, redirect, state, { email, name: email === "dev@localhost" ? "Developer" : null, owner: true }, true);
+
+  const link = new URL(`${CONSOLE}/link`, url.origin);
+  link.searchParams.set("t", await sign(secret, { kind: "link", email, redirect: redirect.toString(), state }, 900));
+  const r = await env.SKY.fetch("https://sky/_standalone/mail", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ to: email, subject: `Sign in to ${name}`, local: isLocal(url), text: `Open this link to sign in to ${name}:\n\n${link}\n\nIt works for 15 minutes, in the browser where you asked for it. If you didn't ask for it, you can ignore this email.` }),
+  });
+  if (!r.ok) return form(`<p>${esc((await r.json().catch(() => ({}))).error || "Couldn't send the email.")}</p>`);
+  return page("Check your email", `<h1>Check your email</h1><p>We sent a sign-in link to <b>${esc(email)}</b>. Open it in this browser.</p>`);
+}
+
+/** Minutes in a sleeksky.json `every` ("15m", "1h", "1d"); null if it isn't one. */
+const everyMinutes = (every) => {
+  const m = /^(\d+)(m|h|d)$/.exec(String(every || ""));
+  return m ? Number(m[1]) * { m: 1, h: 60, d: 1440 }[m[2]] : null;
+};
+
+/**
+ * Wrap the app's default export (an object with fetch, or a Hono app) so it runs on its own like on the platform:
+ * - CONSOLE_URL defaults to this app's own sign-in page, /_sky/console, which signs people in by email link (or, with
+ *   DEV_SIGNIN=1 on a local address, straight away) and hands back a code the app swaps at POST https://sky/auth/token.
+ *   Owners: OWNER_EMAILS. Needs SKY_SECRET, and mail (RESEND_API_KEY + MAIL_FROM, or createSky's mail option).
+ * - Outside requests to /_sky/* get 404, as the platform's dispatch Worker does.
+ * - With `schedules` (sleeksky.json's), a cron trigger POSTs each schedule's path to the app when it's due, aligned to
+ *   the clock. Set a cron at least as often as the shortest schedule ("*\/15 * * * *").
+ * Options: { schedules, name } (name: shown on the sign-in page; default APP_NAME).
+ * On the platform (APP_ID set) the app's handlers are called unchanged.
+ */
+export function withSky(app, { schedules = [], name } = {}) {
+  const wrapped = {
+    async fetch(req, env, ctx) {
+      if (env.APP_ID) return app.fetch(req, env, ctx);
+      const url = new URL(req.url);
+      if (url.pathname === "/_sky" || url.pathname.startsWith("/_sky/")) {
+        if (url.pathname.startsWith(`${CONSOLE}/`)) return console_(req, env, url, name || env.APP_NAME || "this app");
+        return new Response("Not found", { status: 404 });
+      }
+      if (!env.CONSOLE_URL) env = { ...env, CONSOLE_URL: url.origin + CONSOLE };
+      return app.fetch(req, env, ctx);
+    },
+    async scheduled(controller, env, ctx) {
+      if (!env.APP_ID) {
+        const minute = Math.floor(controller.scheduledTime / 60_000);
+        const origin = env.APP_URL || "http://localhost";
+        for (const s of schedules) {
+          const every = everyMinutes(s.every);
+          if (!every || minute % every !== 0) continue;
+          const res = await app.fetch(new Request(origin + s.path, { method: "POST" }), env, ctx);
+          if (!res.ok) console.error(`[sky] schedule ${s.path}: ${res.status}`);
+        }
+      }
+      if (app.scheduled) await app.scheduled(controller, env, ctx);
+    },
+  };
+  for (const h of HANDLERS) if (typeof app[h] === "function") wrapped[h] = app[h].bind(app);
+  return wrapped;
+}

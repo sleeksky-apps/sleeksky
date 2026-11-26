@@ -3,11 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev --test-scheduled",
     "publish:release": "sleeksky publish"
   },
   "devDependencies": {
     "@sleeksky/cli": "^0.1.0",
     "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "@sleeksky/sky": "^0.1.0"
   }
 }

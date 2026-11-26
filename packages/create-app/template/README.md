@@ -5,7 +5,7 @@ copy, with its own database, at `<name>.sleeksky.app`.
 
 ```bash
 npm install
-npm run dev          # http://localhost:8787, signed in as a local developer
+npm run dev          # http://localhost:8787: "Sign in" signs you in as a local developer (DEV_SIGNIN=1)
 ```
 
 ## What's here
@@ -13,9 +13,21 @@ npm run dev          # http://localhost:8787, signed in as a local developer
 | File | |
 |---|---|
 | `sleeksky.json` | The manifest: what the app is, what it uses (a D1 database), sign-in with the platform, an hourly schedule, and the product it's sold as. The platform reviews it. |
-| `wrangler.jsonc` | Local development. On the platform, SleekSky supplies the bindings. |
-| `src/index.js` | The app: `/_health`, `/_sky/tick` (the schedule), platform sign-in (`/auth/start`, `/auth/callback`), and a small notes page. |
+| `wrangler.jsonc` | Running on its own (local development, or your own deploy): `SKY` bound to this Worker's own `Sky` stand-in, and a cron for the schedules. On the platform, SleekSky supplies the bindings. |
+| `src/index.js` | The app: `/_health`, `/_sky/tick` (the schedule), platform sign-in (`/auth/start`, `/auth/callback`), and a small notes page. The same code runs on the platform and on its own ([`@sleeksky/sky`](https://www.npmjs.com/package/@sleeksky/sky)). |
 | `migrations/` | The database schema. Migrations may only add (new tables and columns). |
+
+## Deploy it on your own
+
+```bash
+npx wrangler d1 create {{id}}         # then put its id in wrangler.jsonc
+npx wrangler secret put SKY_SECRET    # any long random string: signs the sign-in links
+npx wrangler secret put RESEND_API_KEY
+npx wrangler deploy --var OWNER_EMAILS:you@example.com --var MAIL_FROM:"{{name}} <signin@example.com>"
+```
+
+`DEV_SIGNIN=1` only works on `localhost`; deployed, people sign in with an emailed link and the emails in
+`OWNER_EMAILS` are owners.
 
 ## Publish
 

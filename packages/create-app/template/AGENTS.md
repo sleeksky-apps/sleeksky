@@ -6,11 +6,14 @@ With Claude Code, the `sleeksky` plugin has the full guide:
 `/plugin marketplace add sleeksky-apps/plugins`, then `/plugin install sleeksky@sleeksky`.
 
 Rules:
-- Platform code runs only when both `env.APP_ID` and `env.SKY` are set; `npm run dev` must work without them.
-- Talk to the platform only with `env.SKY.fetch("https://sky/...")` (no keys). Cache `GET /api/app/init` for `ttl`.
+- The same code runs on the platform and on its own. Talk to the platform only over `env.SKY` (no keys), with
+  `sky(env, path, { body })` and `skyInfo(env)` (cached init) from `@sleeksky/sky`. Running on its own, SKY is this
+  Worker's own `Sky` entrypoint (`@sleeksky/sky/standalone`, bound in `wrangler.jsonc`), so never branch on
+  `APP_ID`/`SKY`; what really differs comes from init's `managed`.
 - Migrations in `migrations/` only add: new tables, nullable or defaulted columns, indexes. Never drop or rename.
-- Keep `GET /_health` and each schedule's `/_sky/...` path working. No crons, routes or `workers_dev` in
-  `wrangler.jsonc`; use `schedules` in `sleeksky.json`.
+- Keep `GET /_health` and each schedule's `/_sky/...` path working. Scheduled work goes in `schedules` in
+  `sleeksky.json`; the `wrangler.jsonc` cron only runs them when the app runs on its own (`withSky`). No routes or
+  `workers_dev`.
 - Owners come from platform sign-in (`owner: true`). Never add a "first user is admin" path.
 - New hosts to fetch go in `egress`, new keys in `secrets`, new storage in `resources`: each is a manifest change
   that the platform reviews.

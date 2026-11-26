@@ -1,14 +1,22 @@
 // {{name}}: a SleekSky app. One Worker that runs on its own (`npm run dev`) and on the platform, where each customer
 // gets their own copy with its own database. Docs: https://apps.sleeksky.com/docs
 //
-// On the platform it receives APP_ID, CONSOLE_URL and the SKY service binding (its line to the platform: no keys).
-// It signs people in with their platform account (sleeksky.json: platform_signin), keeps its own sessions, and
-// makes whoever signs in as an owner of the account an owner here. It notices when it's a copy of another app.
+// It talks to the platform only over env.SKY, and the code is the same either way: on the platform SKY is the
+// platform's, and running on its own it's this Worker's own `Sky` entrypoint from @sleeksky/sky/standalone (bound in
+// wrangler.jsonc), which answers the same calls. withSky() adds what running on its own needs: the sign-in page
+// (CONSOLE_URL/auth), refusing outside requests to /_sky/*, and the sleeksky.json schedules from a cron.
+//
+// It signs people in with their platform account (sleeksky.json: platform_signin), keeps its own sessions, and makes
+// whoever signs in as an owner of the account an owner here. It notices when it's a copy of another app.
+import { sky, skyInfo } from "@sleeksky/sky";
+import { withSky } from "@sleeksky/sky/standalone";
+import manifest from "../sleeksky.json";
+
+export { Sky } from "@sleeksky/sky/standalone";
 
 const SESSION_DAYS = 30;
-const onPlatform = (env) => !!(env.APP_ID && env.SKY);
 
-export default {
+const app = {
   async fetch(req, env) {
     const url = new URL(req.url);
     const path = url.pathname;
@@ -17,12 +25,10 @@ export default {
       await env.DB.prepare("SELECT 1").first();
       return Response.json({ ok: true });
     }
-    // Only the platform reaches /_sky/* (outside requests get 404), so there's no token to check.
-    if (path.startsWith("/_sky/")) {
-      if (!onPlatform(env)) return new Response("Not found", { status: 404 });
-      if (path === "/_sky/tick" && req.method === "POST") return tick(env);
-      return new Response("Not found", { status: 404 });
-    }
+    // Only the platform (or, running on its own, the cron) reaches /_sky/*: outside requests get 404, so there's no
+    // token to check.
+    if (path === "/_sky/tick" && req.method === "POST") return tick(env);
+    if (path.startsWith("/_sky/")) return new Response("Not found", { status: 404 });
 
     if (path === "/auth/start") return startSignin(req, env, url);
     if (path === "/auth/callback") return finishSignin(req, env, url);
@@ -40,25 +46,26 @@ export default {
   },
 };
 
-// ---- the platform: GET https://sky/api/app/init says who this app is (cache it; it changes rarely)
-let info = null, infoAt = 0;
+export default withSky(app, { schedules: manifest.schedules, name: manifest.name });
+
+// ---- the platform: GET https://sky/api/app/init says who this app is (skyInfo caches it for its ttl)
 async function platformInfo(env) {
-  if (!onPlatform(env)) return null;
-  if (info && Date.now() - infoAt < (info.ttl ?? 300) * 1000) return info;
-  const r = await env.SKY.fetch("https://sky/api/app/init");
-  if (!r.ok) return info;
-  info = await r.json(); infoAt = Date.now();
-  await noteCopy(env, info.app.id);
+  const info = await skyInfo(env);
+  if (info) await noteCopy(env, info.app.id);
   return info;
 }
 
 // Copies: an owner can clone an app, data and all. The copy's init returns its own new id, so a stored id that
 // differs means this data came from another app: drop what belonged to the original (sessions, owners).
+let checked = null;
 async function noteCopy(env, id) {
+  if (checked === id) return;
   const stored = await env.DB.prepare("SELECT value FROM settings WHERE key = 'app_id'").first();
-  if (stored?.value === id) return;
-  if (stored) await env.DB.batch([env.DB.prepare("DELETE FROM sessions"), env.DB.prepare("UPDATE users SET owner = 0")]);
-  await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('app_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(id).run();
+  if (stored?.value !== id) {
+    if (stored) await env.DB.batch([env.DB.prepare("DELETE FROM sessions"), env.DB.prepare("UPDATE users SET owner = 0")]);
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('app_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(id).run();
+  }
+  checked = id;
 }
 
 async function tick(env) {
@@ -69,14 +76,11 @@ async function tick(env) {
 
 // ---- sign-in with the platform (docs: /docs/sign-in)
 async function startSignin(req, env, url) {
-  if (!onPlatform(env)) {
-    // Running on its own: sign in as a local developer, so the app can be tried with `npm run dev`.
-    if (env.DEV_SIGNIN !== "1") return new Response("Sign-in isn't set up for this deploy.", { status: 503 });
-    return startSession(env, url, { email: "dev@localhost", name: "Developer", owner: true });
-  }
+  const info = await platformInfo(env);
+  if (!info || !env.CONSOLE_URL) return new Response("Sign-in isn't available right now. Please try again in a minute.", { status: 503 });
   const state = crypto.randomUUID();
-  const to = new URL("/auth", env.CONSOLE_URL);
-  to.searchParams.set("app", env.APP_ID);
+  const to = new URL(`${env.CONSOLE_URL}/auth`);
+  to.searchParams.set("app", info.app.id);
   to.searchParams.set("redirect", `${url.origin}/auth/callback`);
   to.searchParams.set("state", state);
   return new Response(null, { status: 302, headers: { location: to.toString(), "set-cookie": cookie("signin_state", state, 600, url) } });
@@ -84,17 +88,21 @@ async function startSignin(req, env, url) {
 
 async function finishSignin(req, env, url) {
   const state = url.searchParams.get("state"), code = url.searchParams.get("code");
-  if (!onPlatform(env) || !code || !state || state !== readCookie(req, "signin_state")) return new Response("Sign-in failed. Please try again.", { status: 400 });
-  const r = await env.SKY.fetch("https://sky/auth/token", {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ code, redirect: `${url.origin}/auth/callback` }),
-  });
-  if (!r.ok) return new Response("Sign-in failed. Please try again.", { status: 400 });
-  const who = await r.json(); // { email, name, owner, staff }
+  if (!code || !state || state !== readCookie(req, "signin_state")) return new Response("Sign-in failed. Please try again.", { status: 400 });
+  let who; // { email, name, owner, staff }
+  try {
+    who = await sky(env, "/auth/token", { body: { code, redirect: `${url.origin}/auth/callback` } });
+  } catch (e) {
+    return new Response(`Sign-in failed: ${e.message}`, { status: 400 });
+  }
   await platformInfo(env); // notices a copy before anyone signs in to it
   // Who else may use the app is up to you. Here: owners always, anyone already in users.
   const known = await env.DB.prepare("SELECT email FROM users WHERE email = ?").bind(who.email).first();
-  if (!who.owner && !known) return new Response(`${who.email} doesn't have access to this app. Ask an owner to add you.`, { status: 403 });
+  if (!who.owner && !known) {
+    // Signed in, but refused here: take this app off their "Your apps" list.
+    await sky(env, "/api/app/signins/remove", { body: { email: who.email } }).catch(() => {});
+    return new Response(`${who.email} doesn't have access to this app. Ask an owner to add you.`, { status: 403 });
+  }
   return startSession(env, url, who);
 }
 
@@ -139,7 +147,7 @@ async function home(env, user) {
 header{display:flex;justify-content:space-between;align-items:center}textarea{width:100%;min-height:70px;font:inherit}
 li{margin:8px 0}small{color:#777}button{font:inherit}</style></head><body>
 <header><h1>${esc(title)}</h1><form method="post" action="/auth/signout"><button>Sign out</button></form></header>
-<p>Signed in as <b>${esc(user.name || user.email)}</b>${user.owner ? " (owner)" : ""}${p ? "" : " · running on its own"}.</p>
+<p>Signed in as <b>${esc(user.name || user.email)}</b>${user.owner ? " (owner)" : ""}${p?.managed && !p.managed.length ? " · running on its own" : ""}.</p>
 <form method="post" action="/notes"><textarea name="text" placeholder="Write a note"></textarea><button>Add note</button></form>
 <ul>${notes.map((n) => `<li>${esc(n.text)}<br><small>${esc(n.created_by)} · ${new Date(n.created_at).toLocaleString()}</small></li>`).join("")}</ul>
 </body></html>`, { headers: { "content-type": "text/html; charset=utf-8" } });

@@ -4,13 +4,14 @@
 |---|---|
 | [`@sleeksky/cli`](packages/cli) | `sleeksky publish`, `sleeksky secret`, `sleeksky create` |
 | [`@sleeksky/create-app`](packages/create-app) | `npm create @sleeksky/app my-app`: a new app from the template |
+| [`@sleeksky/sky`](packages/sky) | The SKY client, and the stand-in that lets an app run on its own with the same code |
 | [`sleeksky`](packages/sleeksky) | Points to `@sleeksky/cli` |
 
 Claude Code plugin: [sleeksky-apps/plugins](https://github.com/sleeksky-apps/plugins). Docs: https://apps.sleeksky.com/docs
 
 ## Publishing
 
-Publish `cli` first (new apps depend on it), then `create-app`, then `sleeksky`:
+Publish `cli` and `sky` first (new apps depend on them), then `create-app`, then `sleeksky`:
 
 ```bash
 cd packages/cli && npm publish

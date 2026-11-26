@@ -1,0 +1,63 @@
+# @sleeksky/sky
+
+The `SKY` binding for [SleekSky](https://apps.sleeksky.com/docs) apps, so one app runs on the platform and on its
+own (`npm run dev`, or a deploy on someone's own Cloudflare account) **with the same code**.
+
+- `@sleeksky/sky`: the client. `sky(env, path, { body })` calls the platform API; `skyInfo(env)` is init, cached for
+  its `ttl`; `skyHas(env, "ai")` checks a service; `skyManages(env, "domains")` says whether the platform runs it.
+- `@sleeksky/sky/standalone`: the stand-in for the platform. `Sky` is a `WorkerEntrypoint` that answers the same SKY
+  calls with the app's own keys; `withSky(app)` adds the sign-in page and runs `sleeksky.json` schedules from a cron.
+
+On the platform, `SKY` is the platform's own binding and none of the stand-in runs.
+
+```js
+// src/index.js
+import { sky, skyInfo } from "@sleeksky/sky";
+import { withSky } from "@sleeksky/sky/standalone";
+import manifest from "../sleeksky.json";
+
+export { Sky } from "@sleeksky/sky/standalone";
+export default withSky(app, { schedules: manifest.schedules, name: manifest.name });
+```
+
+```jsonc
+// wrangler.jsonc: running on its own only (the platform never reads it)
+"services": [{ "binding": "SKY", "service": "<this worker's name>", "entrypoint": "Sky" }],
+"triggers": { "crons": ["*/15 * * * *"] }
+```
+
+## What the stand-in does
+
+| SKY call | Running on its own |
+|---|---|
+| `GET https://sky/api/app/init` | `app` from `APP_NAME` (id `local`, or `SKY_APP_ID`); `services` = those with keys; `allowance: null`; `storage: "ok"`; `managed: []` |
+| `https://openrouter.ai/api/v1/…`, `https://api.dataforseo.com/v3/…` | The same endpoints the platform offers, with your keys; no key → `503` |
+| `POST https://sky/auth/token` | Swaps a code from the sign-in page below |
+| `POST https://sky/api/app/mail/signin-code` | Sends with `mail` (Resend by default) |
+| `POST https://sky/api/app/analytics/sql` | The platform's query rules, then the Analytics Engine SQL API |
+| `cache/invalidate`, `signins/remove` | `200`, nothing to do |
+| `domains` | `501`: set up domains in your own Cloudflare account |
+
+**Sign-in.** `withSky` sets `CONSOLE_URL` to the app's own `/_sky/console` when it isn't set, so the app's platform
+sign-in works unchanged: build the URL as `` `${env.CONSOLE_URL}/auth` `` (not `new URL("/auth", CONSOLE_URL)`). The
+page emails a sign-in link; owners are the emails in `OWNER_EMAILS`. With `DEV_SIGNIN=1` on a local address, it signs
+you in straight away as an owner.
+
+## Settings (running on its own)
+
+| Name | |
+|---|---|
+| `SKY_SECRET` | Secret, any long random string: signs sign-in links and codes. Required unless `DEV_SIGNIN=1` locally. |
+| `OWNER_EMAILS` | Who signs in as an owner (comma separated). |
+| `DEV_SIGNIN` | `1`: on `localhost`, sign in without email, as an owner. Ignored on any other address. |
+| `RESEND_API_KEY`, `MAIL_FROM` | Sign-in emails. Locally without them, emails are logged. Or pass `mail` to `createSky`. |
+| `OPENROUTER_API_KEY`, `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` | Your own service keys. Or pass `keys` to `createSky`. |
+| `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN`, `SKY_DATASETS` | Reading Analytics Engine; `SKY_DATASETS` maps binding to dataset (`{"PAGEVIEWS":"my_pageviews"}`). |
+| `APP_NAME`, `APP_URL` | Shown in init and emails; the origin used when running schedules. |
+
+Keys kept somewhere else (the app's own settings table):
+
+```js
+import { createSky } from "@sleeksky/sky/standalone";
+export const Sky = createSky({ keys: async (env) => ({ openrouter: await mySetting(env, "openrouter_key") }) });
+```

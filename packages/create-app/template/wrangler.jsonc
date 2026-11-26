@@ -1,9 +1,15 @@
-// Local development and a standalone deploy. On the platform, SleekSky uploads the same code with its own bindings
-// (DB, SKY) and variables (APP_ID, CONSOLE_URL, …): see https://apps.sleeksky.com/docs/runtime.
+// Local development and running on its own. On the platform, SleekSky uploads the same code with its own bindings
+// (DB, SKY) and variables (APP_ID, CONSOLE_URL, …) and never reads this file: see https://apps.sleeksky.com/docs/runtime.
 {
   "name": "{{id}}",
   "main": "src/index.js",
   "compatibility_date": "2025-09-01",
   "d1_databases": [{ "binding": "DB", "database_name": "{{id}}", "database_id": "local", "migrations_dir": "migrations" }],
-  "vars": { "DEV_SIGNIN": "1" }
+  // SKY, running on its own: this Worker's own Sky entrypoint (@sleeksky/sky/standalone) answers the platform's calls.
+  "services": [{ "binding": "SKY", "service": "{{id}}", "entrypoint": "Sky" }],
+  // Runs sleeksky.json's schedules (withSky); on the platform they're called by the platform instead.
+  "triggers": { "crons": ["*/15 * * * *"] },
+  // DEV_SIGNIN=1: on a local address, sign in without email, as an owner. Deployed, set OWNER_EMAILS and the SKY_SECRET
+  // secret, and RESEND_API_KEY + MAIL_FROM for the sign-in emails (see README).
+  "vars": { "DEV_SIGNIN": "1", "APP_NAME": "{{name}}" }
 }
