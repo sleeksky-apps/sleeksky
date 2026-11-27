@@ -33,6 +33,7 @@ export default withSky(app, { schedules: manifest.schedules, name: manifest.name
 | `GET https://sky/api/app/init` | `app` from `APP_NAME` (id `local`, or `SKY_APP_ID`); `services` = those with keys; `allowance: null`; `storage: "ok"`; `managed: []`; `ttl: 30`, so a newly saved key shows up soon (`forgetSkyInfo()` for at once) |
 | `https://openrouter.ai/api/v1/…`, `https://api.dataforseo.com/v3/…` | The same endpoints the platform offers, with your keys; no key → `503`. Chat completions report their usage, as on the platform |
 | `POST https://sky/auth/token` | Swaps a code from the sign-in page below |
+| `POST https://sky/api/app/mail/send` | Sends with `mail` (Resend by default) |
 | `POST https://sky/api/app/mail/signin-code` | Sends with `mail` (Resend by default) |
 | `POST https://sky/api/app/analytics/sql` | The platform's query rules, then the Analytics Engine SQL API (`FORMAT JSON`, as on the platform) |
 | `cache/invalidate`, `signins/remove` | `200`, nothing to do |
@@ -50,7 +51,7 @@ you in straight away as an owner.
 | `SKY_SECRET` | Secret, any long random string: signs sign-in links and codes. Required unless `DEV_SIGNIN=1` locally. |
 | `OWNER_EMAILS` | Who signs in as an owner (comma separated). |
 | `DEV_SIGNIN` | `1`: on `localhost`, sign in without email, as an owner. Ignored on any other address. |
-| `RESEND_API_KEY`, `MAIL_FROM` | Sign-in emails. Locally without them, emails are logged. Or pass `mail` to `createSky`. |
+| `RESEND_API_KEY`, `MAIL_FROM` | Sign-in emails and `/api/app/mail/send` (sent from `MAIL_FROM`, where the platform uses `<subdomain>--<from>@mail.sleeksky.app`). Locally without them, emails are logged. Or pass `mail` to `createSky`. |
 | `OPENROUTER_API_KEY`, `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` | Your own service keys. Or pass `keys` to `createSky`. |
 | `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN`, `SKY_DATASETS` | Reading Analytics Engine; `SKY_DATASETS` maps binding to dataset (`{"PAGEVIEWS":"my_pageviews"}`). |
 | `APP_NAME`, `APP_URL` | Shown in init and emails; the origin used when running schedules. |

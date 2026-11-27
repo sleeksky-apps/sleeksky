@@ -46,7 +46,11 @@ async function defaultMail(env, msg) {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({ from: env.MAIL_FROM, to: [msg.to], subject: msg.subject, text: msg.text }),
+      body: JSON.stringify({
+        from: msg.fromName ? `${msg.fromName.replace(/["<>]/g, "")} <${env.MAIL_FROM}>` : env.MAIL_FROM,
+        to: [].concat(msg.to), subject: msg.subject,
+        ...(msg.text ? { text: msg.text } : {}), ...(msg.html ? { html: msg.html } : {}), ...(msg.replyTo ? { reply_to: msg.replyTo } : {}),
+      }),
     });
     if (!r.ok) throw new HttpError(`Couldn't send the email (Resend answered ${r.status}).`, 502);
     return;
@@ -143,6 +147,26 @@ async function handle(req, env, options) {
       text: `Your code to sign in to ${site} is:\n\n${code}\n\nIt works for 10 minutes. If you didn't ask for it, you can ignore this email.`,
     });
     return json({ ok: true });
+  }
+
+  // Mail from the app. On the platform it goes out as <subdomain>--<from>@mail.sleeksky.app; here, from MAIL_FROM
+  // (or through options.mail), with the same checks and limits so an app behaves the same in both places.
+  if (path === "/api/app/mail/send" && m === "POST") {
+    const b = await readJson(req);
+    const to = [...new Set([].concat(b.to ?? []).map((e) => String(e || "").trim().toLowerCase()))];
+    if (!to.length || !to.every((e) => EMAIL_RE.test(e))) throw new HttpError("to must be one or more email addresses");
+    if (to.length > 10) throw new HttpError("At most 10 recipients per email.");
+    const line = (s, max) => String(s ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, max);
+    const subject = line(b.subject, 200), text = b.text == null ? "" : String(b.text), html = b.html == null ? "" : String(b.html);
+    if (!subject || !(text || html)) throw new HttpError("subject and text or html are required");
+    if (text.length + html.length > 256_000) throw new HttpError("The email is too long.", 413);
+    const replyTo = b.replyTo ? String(b.replyTo).trim().toLowerCase() : "";
+    if (replyTo && !EMAIL_RE.test(replyTo)) throw new HttpError("replyTo isn't a valid email address");
+    if (!to.every(mailAllowed)) throw new HttpError("Too many emails to that address. Wait a few minutes and try again.", 429);
+    await (options.mail ?? defaultMail)(env, {
+      to, subject, text, html, replyTo, fromName: line(b.fromName, 80) || options.name || env.APP_NAME || "", local: env.DEV_SIGNIN === "1",
+    });
+    return json({ ok: true, from: env.MAIL_FROM || null });
   }
 
   // Only for withSky's sign-in page (not a platform call): send its sign-in link.
