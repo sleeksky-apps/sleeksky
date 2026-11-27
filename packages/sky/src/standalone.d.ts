@@ -9,8 +9,15 @@ export interface SkyKeys {
 export interface SkyOptions {
   /** The app's own service keys (default: env OPENROUTER_API_KEY, DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD). */
   keys?: (env: any) => SkyKeys | Promise<SkyKeys>;
-  /** Send an email (default: Resend with RESEND_API_KEY and MAIL_FROM; logged with DEV_SIGNIN=1). `to` is an array only for /api/app/mail/send. */
-  mail?: (env: any, msg: { to: string | string[]; subject: string; text: string; html?: string; replyTo?: string; fromName?: string; local?: boolean }) => Promise<void>;
+  /**
+   * Send an email (default: Resend with RESEND_API_KEY and MAIL_FROM; logged with DEV_SIGNIN=1). `to` is an array for
+   * the app's own mail. `kind` and `from` are set for it: conversational mail has `from` (<from>@MAIL_CONVERSATION_DOMAIN)
+   * and threading `headers`; without `from`, send from your default address.
+   */
+  mail?: (env: any, msg: {
+    to: string | string[]; subject: string; text: string; html?: string; replyTo?: string; fromName?: string; local?: boolean;
+    kind?: "transactional" | "conversational"; from?: string; headers?: Record<string, string>;
+  }) => Promise<void>;
   /** The app's name in init and emails (default: env.APP_NAME). */
   name?: string;
   /** The app's analytics_engine binding names, for analytics/sql (or SKY_DATASETS: {"BINDING":"dataset"}). */

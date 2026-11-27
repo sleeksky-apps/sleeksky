@@ -47,16 +47,17 @@ async function defaultMail(env, msg) {
       method: "POST",
       headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
       body: JSON.stringify({
-        from: msg.fromName ? `${msg.fromName.replace(/["<>]/g, "")} <${env.MAIL_FROM}>` : env.MAIL_FROM,
+        from: msg.fromName ? `${msg.fromName.replace(/["<>]/g, "")} <${msg.from || env.MAIL_FROM}>` : msg.from || env.MAIL_FROM,
         to: [].concat(msg.to), subject: msg.subject,
         ...(msg.text ? { text: msg.text } : {}), ...(msg.html ? { html: msg.html } : {}), ...(msg.replyTo ? { reply_to: msg.replyTo } : {}),
+        ...(msg.headers ? { headers: msg.headers } : {}),
       }),
     });
     if (!r.ok) throw new HttpError(`Couldn't send the email (Resend answered ${r.status}).`, 502);
     return;
   }
   if (msg.local) {
-    console.log(`[sky] email to ${msg.to}: ${msg.subject}\n${msg.text}`);
+    console.log(`[sky] email${msg.from ? ` from ${msg.from}` : ""} to ${msg.to}: ${msg.subject}\n${msg.text}`);
     return;
   }
   throw new HttpError("This app can't send email: set RESEND_API_KEY and MAIL_FROM, or pass mail() to createSky.", 503);
@@ -69,6 +70,21 @@ function mailAllowed(to) {
   if (recent.length >= 3) return false;
   sent.set(to, [...recent, now]);
   return true;
+}
+
+/** A Message-ID as mail clients write it, <id@host>, for threading replies. */
+const MSG_ID = /^<[^<>\s@]+@[^<>\s@]+>$/;
+
+/** The checks every app email gets on the platform: up to 10 recipients, a subject, a body up to 256 KB. */
+function appMessage(b) {
+  const to = [...new Set([].concat(b.to ?? []).map((e) => String(e || "").trim().toLowerCase()))];
+  if (!to.length || !to.every((e) => EMAIL_RE.test(e))) throw new HttpError("to must be one or more email addresses");
+  if (to.length > 10) throw new HttpError("At most 10 recipients per email.");
+  const line = (s, max) => String(s ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, max);
+  const subject = line(b.subject, 200), text = b.text == null ? "" : String(b.text), html = b.html == null ? "" : String(b.html);
+  if (!subject || !(text || html)) throw new HttpError("subject and text or html are required");
+  if (text.length + html.length > 256_000) throw new HttpError("The email is too long.", 413);
+  return { to, subject, text, html, fromName: line(b.fromName, 80) };
 }
 
 // ---------------------------------------------------------------- the Sky entrypoint
@@ -122,6 +138,8 @@ async function handle(req, env, options) {
       app: { id: env.SKY_APP_ID || "local", name: options.name || env.APP_NAME || "My app", subdomain: null, product: null, account: null },
       // A short ttl: answering is local and cheap, and a key saved in the app's settings should show up soon.
       services, allowance: null, storage: "ok", managed: [], ttl: 30,
+      // Where the app's mail comes from here (the platform names its own addresses; null: not set up).
+      mail: { transactional: env.MAIL_FROM || null, conversational: env.MAIL_CONVERSATION_DOMAIN ? `*@${env.MAIL_CONVERSATION_DOMAIN}` : null },
     });
   }
 
@@ -149,24 +167,45 @@ async function handle(req, env, options) {
     return json({ ok: true });
   }
 
-  // Mail from the app. On the platform it goes out as <subdomain>--<from>@mail.sleeksky.app; here, from MAIL_FROM
-  // (or through options.mail), with the same checks and limits so an app behaves the same in both places.
+  // Mail from the app, with the platform's checks and limits so an app behaves the same in both places. On the
+  // platform, transactional mail comes from noreply+<subdomain>@mail.sleeksky.app and conversational mail from
+  // <from>--<subdomain>@sleeksky.app; here, from MAIL_FROM and <from>@MAIL_CONVERSATION_DOMAIN (or through options.mail).
   if (path === "/api/app/mail/send" && m === "POST") {
     const b = await readJson(req);
-    const to = [...new Set([].concat(b.to ?? []).map((e) => String(e || "").trim().toLowerCase()))];
-    if (!to.length || !to.every((e) => EMAIL_RE.test(e))) throw new HttpError("to must be one or more email addresses");
-    if (to.length > 10) throw new HttpError("At most 10 recipients per email.");
-    const line = (s, max) => String(s ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, max);
-    const subject = line(b.subject, 200), text = b.text == null ? "" : String(b.text), html = b.html == null ? "" : String(b.html);
-    if (!subject || !(text || html)) throw new HttpError("subject and text or html are required");
-    if (text.length + html.length > 256_000) throw new HttpError("The email is too long.", 413);
+    const msg = appMessage(b);
     const replyTo = b.replyTo ? String(b.replyTo).trim().toLowerCase() : "";
     if (replyTo && !EMAIL_RE.test(replyTo)) throw new HttpError("replyTo isn't a valid email address");
-    if (!to.every(mailAllowed)) throw new HttpError("Too many emails to that address. Wait a few minutes and try again.", 429);
+    if (!msg.to.every(mailAllowed)) throw new HttpError("Too many emails to that address. Wait a few minutes and try again.", 429);
     await (options.mail ?? defaultMail)(env, {
-      to, subject, text, html, replyTo, fromName: line(b.fromName, 80) || options.name || env.APP_NAME || "", local: env.DEV_SIGNIN === "1",
+      ...msg, kind: "transactional", replyTo, fromName: msg.fromName || options.name || env.APP_NAME || "", local: env.DEV_SIGNIN === "1",
     });
     return json({ ok: true, from: env.MAIL_FROM || null });
+  }
+
+  if (path === "/api/app/mail/conversation/send" && m === "POST") {
+    const b = await readJson(req);
+    const msg = appMessage(b);
+    const local = String(b.from ?? "").toLowerCase();
+    if (!/^[a-z0-9](?:[a-z0-9._-]{0,38}[a-z0-9])?$/.test(local)) throw new HttpError("from is required: the part before --, lowercase letters, numbers, dots, dashes and underscores (up to 40)");
+    if (b.replyTo) throw new HttpError("Conversational mail can't set replyTo: replies come back to the app.");
+    const headers = {};
+    if (b.inReplyTo != null && b.inReplyTo !== "") {
+      if (!MSG_ID.test(String(b.inReplyTo))) throw new HttpError("inReplyTo must be a Message-ID like <id@host>");
+      headers["In-Reply-To"] = String(b.inReplyTo);
+    }
+    if (b.references != null) {
+      const refs = Array.isArray(b.references) ? b.references.map(String) : String(b.references).split(/\s+/).filter(Boolean);
+      if (refs.length > 50 || refs.some((r) => !MSG_ID.test(r))) throw new HttpError("references must be up to 50 Message-IDs like <id@host>");
+      if (refs.length) headers.References = refs.join(" ");
+    }
+    // Without MAIL_CONVERSATION_DOMAIN it still sends (from MAIL_FROM), but replies can't come back to the app.
+    const from = env.MAIL_CONVERSATION_DOMAIN ? `${local}@${env.MAIL_CONVERSATION_DOMAIN}` : env.MAIL_FROM || null;
+    if (!msg.to.every(mailAllowed)) throw new HttpError("Too many emails to that address. Wait a few minutes and try again.", 429);
+    await (options.mail ?? defaultMail)(env, {
+      ...msg, kind: "conversational", ...(from ? { from } : {}), ...(Object.keys(headers).length ? { headers } : {}),
+      fromName: msg.fromName || options.name || env.APP_NAME || "", local: env.DEV_SIGNIN === "1",
+    });
+    return json({ ok: true, from });
   }
 
   // Only for withSky's sign-in page (not a platform call): send its sign-in link.
