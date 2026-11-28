@@ -4,7 +4,8 @@
 // Steps: check migrations only add to the schema (refused otherwise, unless --allow-destructive gives a reason);
 // build; `wrangler deploy --dry-run --outdir` for the modules; upload modules, migrations and static files
 // (PUT <console>/api/releases/<package>/<version>/<file>); register (POST <console>/api/releases).
-// If sleeksky.json differs from the approved manifest, the platform holds the release until it's reviewed.
+// The token is the person's sign-in for this app (auth.js). If sleeksky.json differs from the approved manifest, the
+// release waits for the platform's review, unless the person is an admin of the app.
 import { createHash } from "node:crypto";
 import { execFileSync, execSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -99,5 +100,5 @@ export async function publish(args, { controller, token }) {
       manifest, assets: manifest.assets ? assets : null,
     },
   });
-  console.log(`${manifest.name} ${version} registered with ${controller}${body.status === "review" ? ": held for review (sleeksky.json changed). It goes live once the platform approves it." : "."}`);
+  console.log(`${manifest.name} ${version} registered with ${controller}${body.message ? `. ${body.message}` : "."}`);
 }

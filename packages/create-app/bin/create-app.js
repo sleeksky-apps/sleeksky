@@ -34,7 +34,7 @@ Next:
   npm install
   npm run dev                         # try it at http://localhost:8787
 
-When it's ready:
-  SLEEKSKY_KEY=<your publish key> npx sleeksky publish --version 1.0.0
+When it's ready (the platform creates the app with id ${id} on SleekSky and adds you to it):
+  npx sleeksky publish --version 1.0.0   # opens your browser to sign in the first time
 
 Docs: https://apps.sleeksky.com/docs`);

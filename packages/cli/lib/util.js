@@ -15,7 +15,7 @@ export function parseArgs(argv) {
   return { command: rest[0], args };
 }
 
-/** A call to the console with the publish key; the JSON answer, or exit with its error. */
+/** A call to the console with the publish token; the JSON answer, or exit with its error. */
 export async function request(url, { method = "GET", token, json, body, headers = {} } = {}) {
   let res;
   try {
@@ -26,6 +26,7 @@ export async function request(url, { method = "GET", token, json, body, headers 
     });
   } catch (e) { die(`Couldn't reach ${new URL(url).origin}: ${e.message}`); }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401) die(`${data.error || "Not signed in"}. Run \`sleeksky login\` to sign in again.`);
   if (!res.ok) die(`${method} ${new URL(url).pathname}: ${data.error || `HTTP ${res.status}`}`);
   return data;
 }

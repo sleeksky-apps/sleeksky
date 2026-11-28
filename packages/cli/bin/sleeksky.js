@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { publish } from "../lib/publish.js";
 import { secret } from "../lib/secret.js";
+import { signOut, tokenFor } from "../lib/auth.js";
 import { die, parseArgs } from "../lib/util.js";
 
 const HELP = `sleeksky: publish apps to the SleekSky platform
@@ -10,17 +12,23 @@ const HELP = `sleeksky: publish apps to the SleekSky platform
 Usage
   sleeksky create <folder> [--name "My App"] [--id my-app]   start a new app
   sleeksky publish --version <v> [--notes "A|B"] [--data-note "…"] [--security] [--allow-destructive "<why>"] [--app <dir>]
-  sleeksky secret set --name <NAME>     (value on standard input)
+  sleeksky secret set --name <NAME>     (value on standard input; app admins only)
   sleeksky secret clear --name <NAME>
   sleeksky secret list
+  sleeksky login                        sign in to publish this app (publish does it when needed)
+  sleeksky logout                       forget this computer's sign-in for this app
 
-Run it in your app's folder (the one with sleeksky.json), or pass --app <dir>.
+Run it in your app's folder (the one with sleeksky.json), or pass --app <dir>. sleeksky.json's "id" says which
+app on SleekSky it is: the platform creates the app and adds you as one of its people.
+
+Signing in: the first time, publish opens a page in your browser (--no-browser just prints it). Sign in with the
+email the platform added, check the code matches and approve. The sign-in lasts 30 days, kept in ~/.sleeksky.
 
 Environment
-  SLEEKSKY_KEY       your publish key (console → Developer → Team & keys)
   SLEEKSKY_CONSOLE   the console to publish to (default https://apps.sleeksky.com); or --console <url>
+  SLEEKSKY_KEY       the platform's own token, for its CI (skips signing in)
 
-Docs: https://apps.sleeksky.com/docs`;
+Docs: https://apps.sleeksky.com/docs/releases`;
 
 const { command, args } = parseArgs(process.argv.slice(2));
 if (args.version === true || command === "version") { console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version); process.exit(0); }
@@ -32,10 +40,16 @@ if (command === "create") {
 }
 
 const controller = String(args.console || process.env.SLEEKSKY_CONSOLE || "https://apps.sleeksky.com").replace(/\/$/, "");
-const token = process.env.SLEEKSKY_KEY;
-if (!token) die("Set SLEEKSKY_KEY to your publish key (console → Developer → Team & keys).");
-const ctx = { controller, token };
+const manifestFile = join(resolve(args.app || "."), "sleeksky.json");
+const manifest = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, "utf8")) : null;
+const needApp = () => { if (!manifest) die(`No sleeksky.json in ${resolve(args.app || ".")}. Run this in your app's folder, or pass --app <dir>.`); return manifest; };
+const browser = !args["no-browser"];
 
-if (command === "publish") await publish(args, ctx);
-else if (command === "secret") await secret(process.argv.slice(3).find((x) => !x.startsWith("--")), args, ctx);
+if (command === "publish") { needApp(); await publish(args, { controller, token: await tokenFor(controller, manifest.id, { browser }) }); }
+else if (command === "secret") {
+  const token = process.env.SLEEKSKY_KEY || (await tokenFor(controller, needApp().id, { browser }));
+  await secret(process.argv.slice(3).find((x) => !x.startsWith("--")), args, { controller, token });
+}
+else if (command === "login") { const m = needApp(); await tokenFor(controller, m.id, { browser }); }
+else if (command === "logout") await signOut(controller, needApp().id);
 else die(`Unknown command: ${command}\n\n${HELP}`);
