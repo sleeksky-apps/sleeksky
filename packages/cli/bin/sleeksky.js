@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { publish } from "../lib/publish.js";
+import { publish, versionProblem } from "../lib/publish.js";
 import { secret } from "../lib/secret.js";
 import { signOut, tokenFor } from "../lib/auth.js";
 import { die, parseArgs } from "../lib/util.js";
@@ -11,12 +11,14 @@ const HELP = `sleeksky: publish apps to the SleekSky platform
 
 Usage
   sleeksky create <folder> [--name "My App"] [--id my-app]   start a new app
-  sleeksky publish --version <v> [--notes "A|B"] [--data-note "…"] [--security] [--allow-destructive "<why>"] [--app <dir>]
+  sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--allow-destructive "<why>"] [--app <dir>]
+                                        publishes the "version" in sleeksky.json (raise it for each release)
   sleeksky secret set --name <NAME>     (value on standard input; app admins only)
   sleeksky secret clear --name <NAME>
   sleeksky secret list
   sleeksky login                        sign in to publish this app (publish does it when needed)
   sleeksky logout                       forget this computer's sign-in for this app
+  sleeksky --version                    this CLI's version
 
 Run it in your app's folder (the one with sleeksky.json), or pass --app <dir>. sleeksky.json's "id" says which
 app on SleekSky it is: the platform creates the app and adds you as one of its people.
@@ -31,6 +33,7 @@ Environment
 Docs: https://apps.sleeksky.com/docs/releases`;
 
 const { command, args } = parseArgs(process.argv.slice(2));
+if (typeof args.version === "string") die(`--version is gone: put "version": "${args.version}" in sleeksky.json and run sleeksky publish.`);
 if (args.version === true || command === "version") { console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version); process.exit(0); }
 if (!command || command === "help" || args.help) { console.log(HELP); process.exit(0); }
 if (command === "create") {
@@ -45,7 +48,7 @@ const manifest = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile
 const needApp = () => { if (!manifest) die(`No sleeksky.json in ${resolve(args.app || ".")}. Run this in your app's folder, or pass --app <dir>.`); return manifest; };
 const browser = !args["no-browser"];
 
-if (command === "publish") { needApp(); await publish(args, { controller, token: await tokenFor(controller, manifest.id, { browser }) }); }
+if (command === "publish") { if (versionProblem(needApp())) die(versionProblem(manifest)); await publish(args, { controller, token: await tokenFor(controller, manifest.id, { browser }) }); }
 else if (command === "secret") {
   const token = process.env.SLEEKSKY_KEY || (await tokenFor(controller, needApp().id, { browser }));
   await secret(process.argv.slice(3).find((x) => !x.startsWith("--")), args, { controller, token });

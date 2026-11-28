@@ -17,5 +17,5 @@ Rules:
 - Owners come from platform sign-in (`owner: true`). Never add a "first user is admin" path.
 - New hosts to fetch go in `egress`, new keys in `secrets`, new storage in `resources`: each is a manifest change
   that the platform reviews.
-- Publish: `npx sleeksky publish --version <v>`. The first publish opens the browser for the person to sign in and
+- Publish: raise `version` in `sleeksky.json`, then `npx sleeksky publish`. The first publish opens the browser for the person to sign in and
   approve (`--no-browser` prints the link). Never change `id`, and never print or copy `~/.sleeksky/credentials.json`.

@@ -1,6 +1,7 @@
 {
   "id": "{{id}}",
   "name": "{{name}}",
+  "version": "1.0.0",
   "resources": { "d1": { "binding": "DB" } },
   "platform_signin": true,
   "signin_path": "/auth/start",

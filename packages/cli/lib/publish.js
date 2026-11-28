@@ -1,5 +1,6 @@
 // sleeksky publish: build an app's release, upload it to the console and register it.
-// The app's sleeksky.json says what it is; its "release" part says how to build it:
+// The app's sleeksky.json says what it is and which version this is ("version", like package.json's, higher than the
+// last release); its "release" part says how to build it:
 //   { "build": "<shell command>", "config": "<wrangler config to bundle with>", "assets_dir": "<built static files>" }
 // Steps: check migrations only add to the schema (refused otherwise, unless --allow-destructive gives a reason);
 // build; `wrangler deploy --dry-run --outdir` for the modules; upload modules, migrations and static files
@@ -14,14 +15,19 @@ import { extname, join, relative, resolve, sep } from "node:path";
 import { checkAdditive } from "./migrations.js";
 import { die, request } from "./util.js";
 
+/** What's wrong with sleeksky.json's version, if anything. */
+export function versionProblem(manifest) {
+  if (manifest.version === undefined) return 'sleeksky.json needs "version" (like 1.0.0 or 2026.11.3): the release to publish. Raise it for each release.';
+  if (!/^\d{1,4}\.\d{1,3}\.\d{1,4}$/.test(String(manifest.version))) return `sleeksky.json's "version" is ${JSON.stringify(manifest.version)}: it must look like 1.0.0 or 2026.11.3.`;
+  return null;
+}
+
 export async function publish(args, { controller, token }) {
   const app = resolve(args.app || ".");
-  const version = args.version;
-  if (!/^\d{1,4}\.\d{1,3}\.\d{1,4}$/.test(version || "")) die("--version like 2026.11.3 or 1.4.0 is required");
-
   const readJsonc = (f) => JSON.parse(readFileSync(f, "utf8").replace(/^\s*\/\/.*$/gm, "").replace(/,\s*([}\]])/g, "$1"));
   if (!existsSync(join(app, "sleeksky.json"))) die(`No sleeksky.json in ${app}`);
   const manifest = JSON.parse(readFileSync(join(app, "sleeksky.json"), "utf8"));
+  const version = versionProblem(manifest) ? die(versionProblem(manifest)) : manifest.version;
   const pkg = manifest.id;
   const relCfg = manifest.release || {};
   if (!pkg) die("sleeksky.json needs an id");
@@ -95,7 +101,7 @@ export async function publish(args, { controller, token }) {
   const body = await request(`${controller}/api/releases`, {
     method: "POST", token,
     json: {
-      version, notes: String(args.notes || "").split("|").join("\n"), dataNote: args["data-note"] || null, security: !!args.security,
+      notes: String(args.notes || "").split("|").join("\n"), dataNote: args["data-note"] || null, security: !!args.security,
       migrations, mainModule: main, modules, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags || [],
       manifest, assets: manifest.assets ? assets : null,
     },

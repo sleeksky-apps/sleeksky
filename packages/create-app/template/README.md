@@ -34,10 +34,10 @@ npx wrangler deploy --var OWNER_EMAILS:you@example.com --var MAIL_FROM:"{{name}}
 The platform creates your app on SleekSky with the `id` in `sleeksky.json` and adds you to it by email. Then:
 
 ```bash
-npx sleeksky publish --version 1.0.0 --notes "First release"
+npx sleeksky publish --notes "First release"
 ```
 
-The first time, it opens a page in your browser: sign in with the email the platform added, check the code matches
+It publishes the `version` in `sleeksky.json`: raise it before each release. The first time, it opens a page in your browser: sign in with the email the platform added, check the code matches
 your terminal, and approve. The sign-in lasts 30 days.
 
 The first release waits for the platform's review. Once approved, your product appears on the new-app page.
