@@ -4,7 +4,7 @@ The `SKY` binding for [SleekSky](https://apps.sleeksky.com/docs) apps, so one ap
 own (`npm run dev`, or a deploy on someone's own Cloudflare account) **with the same code**.
 
 - `@sleeksky/sky`: the client. `sky(env, path, { body })` calls the platform API; `skyInfo(env)` is init, cached for
-  its `ttl`; `skyHas(env, "ai")` checks a service; `skyManages(env, "domains")` says whether the platform runs it.
+  its `ttl`; `skyHas(env, "ai")` checks a service; `skyManages(env, "domains")` says whether the platform runs it; `skyRelease(env)` gives the version the instance runs and the approved releases newer than it (`pending`, empty when up to date), its update `channel`, whether the owner `paused` updates and, for manual apps, `forced_at`.
 - `@sleeksky/sky/standalone`: the stand-in for the platform. `Sky` is a `WorkerEntrypoint` that answers the same SKY
   calls with the app's own keys; `withSky(app)` adds the sign-in page and runs `sleeksky.json` schedules from a cron.
 

@@ -77,5 +77,10 @@ export async function skyManages(env, what) {
   return (i.managed ?? ["domains", "edge_cache", "billing"]).includes(what);
 }
 
+/** The release this instance runs and the newer ones waiting (null off the platform, or on one that doesn't say). */
+export async function skyRelease(env) {
+  return (await skyInfo(env))?.release ?? null;
+}
+
 /** Forget the cached init (tests, or after a change the app made itself). */
 export function forgetSkyInfo() { info = null; }

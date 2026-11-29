@@ -12,6 +12,25 @@ export interface SkyInfo {
   ttl: number;
   /** What the platform runs for the app ("domains", "edge_cache", "billing"); [] when running on its own. */
   managed?: string[];
+  /** The release this instance runs and what an update would bring; absent on platforms that don't say yet. */
+  release?: SkyRelease;
+}
+
+export interface SkyRelease {
+  /** The version this instance runs (null while it's first being set up). */
+  version: string | null;
+  /** When it moved to that version (ms). */
+  since: number | null;
+  /** How it gets updates: "auto" (in waves), "early", "manual" (the owner installs them) or "pinned". */
+  channel: "auto" | "early" | "manual" | "pinned" | (string & {});
+  /** The owner paused updates for this app. */
+  paused: boolean;
+  /** The newest approved release (= version when up to date). */
+  latest: string | null;
+  /** Approved releases newer than this one, oldest first. Empty: up to date. */
+  pending: { version: string; notes: string; security: boolean; at: number }[];
+  /** For "manual": when the platform installs the latest anyway (a security fix or too far behind), else null. */
+  forced_at: number | null;
 }
 
 /** Who signed in: the answer to POST /auth/token. */
@@ -34,4 +53,5 @@ export function sky<T = any>(env: SkyEnv, path: string, init?: { method?: string
 export function skyInfo(env: SkyEnv): Promise<SkyInfo | null>;
 export function skyHas(env: SkyEnv, service: string): Promise<boolean>;
 export function skyManages(env: SkyEnv, what: "domains" | "edge_cache" | "billing" | (string & {})): Promise<boolean>;
+export function skyRelease(env: SkyEnv): Promise<SkyRelease | null>;
 export function forgetSkyInfo(): void;
