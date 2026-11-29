@@ -10,6 +10,11 @@ own (`npm run dev`, or a deploy on someone's own Cloudflare account) **with the 
 
 On the platform, `SKY` is the platform's own binding and none of the stand-in runs.
 
+- `@sleeksky/sky/files`: `files(env.SITE)` makes an R2 binding behave the same on the platform's shared storage
+  (where results arrive as plain objects) and on a real bucket (returned unchanged). Use it for every R2 binding:
+  `const site = files(env.SITE); const o = await site.get("a.json"); await o.json();`. Test with
+  `node --test test/files.test.js`.
+
 ```js
 // src/index.js
 import { sky, skyInfo } from "@sleeksky/sky";

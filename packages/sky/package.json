@@ -11,6 +11,10 @@
     "./standalone": {
       "types": "./src/standalone.d.ts",
       "default": "./src/standalone.js"
+    },
+    "./files": {
+      "types": "./src/files.d.ts",
+      "default": "./src/files.js"
     }
   },
   "files": [
