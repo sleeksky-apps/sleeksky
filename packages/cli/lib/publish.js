@@ -2,7 +2,8 @@
 // The app's sleeksky.json says what it is and which version this is ("version", like package.json's, higher than the
 // last release); its "release" part says how to build it:
 //   { "build": "<shell command>", "config": "<wrangler config to bundle with>", "assets_dir": "<built static files>" }
-// Steps: check migrations only add to the schema (refused otherwise, unless --allow-destructive gives a reason);
+// Steps: check new or changed migrations only add to the schema (refused otherwise, unless --allow-destructive gives
+// a reason; files earlier releases shipped unchanged are skipped);
 // build; `wrangler deploy --dry-run --outdir` for the modules; upload modules, migrations and static files
 // (PUT <console>/api/releases/<package>/<version>/<file>); register (POST <console>/api/releases).
 // The token is the person's sign-in for this app (auth.js). If sleeksky.json differs from the approved manifest, the
@@ -22,6 +23,26 @@ export function versionProblem(manifest) {
   return null;
 }
 
+/**
+ * The migration files earlier releases shipped (file → sha256 of its text), or null when the controller can't say
+ * (an older controller, or a package's first release): then every file is checked.
+ */
+export async function releasedMigrations(controller, token, pkg) {
+  try {
+    const r = await fetch(`${controller}/api/releases/${pkg}/migrations`, { headers: { authorization: `Bearer ${token}` } });
+    if (!r.ok) return null;
+    const { files } = await r.json();
+    return files && typeof files === "object" ? files : null;
+  } catch { return null; }
+}
+
+/** The migrations to check: all of them without a released list, else those not released or changed since. */
+export function migrationsToCheck(migrations, released, text) {
+  if (!released) return migrations;
+  const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
+  return migrations.filter((f) => !released[f] || released[f] !== sha(text(f)));
+}
+
 export async function publish(args, { controller, token }) {
   const app = resolve(args.app || ".");
   const readJsonc = (f) => JSON.parse(readFileSync(f, "utf8").replace(/^\s*\/\/.*$/gm, "").replace(/,\s*([}\]])/g, "$1"));
@@ -35,7 +56,12 @@ export async function publish(args, { controller, token }) {
   // 0. migrations must only add to the schema
   const migDir = join(app, "migrations");
   const migrations = existsSync(migDir) ? readdirSync(migDir).filter((f) => f.endsWith(".sql")).sort() : [];
-  const problems = migrations.flatMap((f) => checkAdditive(f, readFileSync(join(migDir, f), "utf8")));
+  // Only new or changed files: one that already shipped unchanged is applied everywhere, so it's not this release's risk.
+  const released = await releasedMigrations(controller, token, pkg);
+  const text = (f) => readFileSync(join(migDir, f), "utf8");
+  const toCheck = migrationsToCheck(migrations, released, text);
+  if (released && toCheck.length < migrations.length) console.log(`Checking ${toCheck.length} new or changed migration${toCheck.length === 1 ? "" : "s"} (${migrations.length - toCheck.length} already released).`);
+  const problems = toCheck.flatMap((f) => checkAdditive(f, text(f)));
   if (problems.length) {
     console.error(`${problems.length} migration statement${problems.length === 1 ? " isn't" : "s aren't"} additive:`);
     for (const p of problems) console.error(`  ${p.file} #${p.statement}: ${p.reason}\n      ${p.sql}`);
