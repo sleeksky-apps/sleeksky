@@ -3,7 +3,7 @@
 // replayed until it expires (minutes); the app's own state cookie still ties the sign-in to the browser that began it.
 
 const enc = new TextEncoder();
-const DEV_SECRET = "sleeksky-dev-signin-only";
+export const DEV_SECRET = "sleeksky-dev-signin-only";
 
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromB64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));

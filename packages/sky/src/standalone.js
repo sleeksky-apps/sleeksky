@@ -19,7 +19,7 @@
 
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { scopeSql } from "./scope-sql.js";
-import { devSignin, isLocal, isOwner, secretOf, sign, verify } from "./tokens.js";
+import { DEV_SECRET, devSignin, isLocal, isOwner, secretOf, sign, verify } from "./tokens.js";
 
 class HttpError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -340,6 +340,31 @@ ${dev ? '<p class="note">Development sign-in (DEV_SIGNIN=1 on a local address): 
   return page("Check your email", `<h1>Check your email</h1><p>We sent a sign-in link to <b>${esc(email)}</b>. Open it in this browser.</p>`);
 }
 
+/**
+ * The manifest's `random` secrets the platform would make for the app (sleeksky.json "secrets": [{ name, kind:
+ * "random" }]), filled in when env doesn't set them: 64 hex characters, HMAC-SHA256 of the name with SKY_SECRET, so
+ * each stays the same across restarts and isolates without being stored. Locally with DEV_SIGNIN=1 and no
+ * SKY_SECRET, the development secret is used instead. A value set in env (.dev.vars, wrangler secret) always wins.
+ */
+const derived = new Map();
+async function withSecrets(env, secrets, local) {
+  const missing = secrets.filter((s) => s && s.kind === "random" && s.name && !env[s.name]);
+  if (!missing.length) return env;
+  const base = env.SKY_SECRET || (local && env.DEV_SIGNIN === "1" ? DEV_SECRET : null);
+  if (!base) return env;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(base), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const add = {};
+  for (const { name } of missing) {
+    const id = `${base}\n${name}`;
+    if (!derived.has(id)) {
+      const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`sleeksky-secret:${name}`)));
+      derived.set(id, [...sig].map((b) => b.toString(16).padStart(2, "0")).join(""));
+    }
+    add[name] = derived.get(id);
+  }
+  return { ...env, ...add };
+}
+
 /** Minutes in a sleeksky.json `every` ("15m", "1h", "1d"); null if it isn't one. */
 const everyMinutes = (every) => {
   const m = /^(\d+)(m|h|d)$/.exec(String(every || ""));
@@ -354,10 +379,12 @@ const everyMinutes = (every) => {
  * - Outside requests to /_sky/* get 404, as the platform's dispatch Worker does.
  * - With `schedules` (sleeksky.json's), a cron trigger POSTs each schedule's path to the app when it's due, aligned to
  *   the clock. Set a cron at least as often as the shortest schedule ("*\/15 * * * *").
- * Options: { schedules, name } (name: shown on the sign-in page; default APP_NAME).
+ * - With `secrets` (sleeksky.json's), each `random` secret env doesn't set is made from SKY_SECRET, as the platform
+ *   would make it (see withSecrets).
+ * Options: { schedules, secrets, name } (name: shown on the sign-in page; default APP_NAME).
  * On the platform (APP_ID set) the app's handlers are called unchanged.
  */
-export function withSky(app, { schedules = [], name } = {}) {
+export function withSky(app, { schedules = [], secrets = [], name } = {}) {
   const wrapped = {
     async fetch(req, env, ctx) {
       if (env.APP_ID) return app.fetch(req, env, ctx);
@@ -366,11 +393,13 @@ export function withSky(app, { schedules = [], name } = {}) {
         if (url.pathname.startsWith(`${CONSOLE}/`)) return console_(req, env, url, name || env.APP_NAME || "this app");
         return new Response("Not found", { status: 404 });
       }
+      env = await withSecrets(env, secrets, isLocal(url));
       if (!env.CONSOLE_URL) env = { ...env, CONSOLE_URL: url.origin + CONSOLE };
       return app.fetch(req, env, ctx);
     },
     async scheduled(controller, env, ctx) {
       if (!env.APP_ID) {
+        env = await withSecrets(env, secrets, isLocal(env.APP_URL || "http://localhost"));
         const minute = Math.floor(controller.scheduledTime / 60_000);
         const origin = env.APP_URL || "http://localhost";
         for (const s of schedules) {

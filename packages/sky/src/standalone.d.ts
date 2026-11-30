@@ -31,7 +31,9 @@ export const Sky: typeof WorkerEntrypoint;
 export function createSky(options?: SkyOptions): typeof WorkerEntrypoint;
 
 export interface Schedule { every: string; path: string }
+/** A sleeksky.json secret; `random` ones are made from SKY_SECRET when env doesn't set them. */
+export interface Secret { name: string; kind: string }
 type Handler = { fetch(req: Request, env: any, ctx: ExecutionContext): Response | Promise<Response>; [k: string]: any };
 
-/** Wrap the app's default export: sign-in page, /_sky/* refused from outside, schedules from a cron. No-op on the platform. */
-export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; name?: string }): ExportedHandler<any>;
+/** Wrap the app's default export: sign-in page, /_sky/* refused from outside, schedules from a cron, random secrets. No-op on the platform. */
+export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string }): ExportedHandler<any>;
