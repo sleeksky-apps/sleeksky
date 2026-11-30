@@ -104,7 +104,7 @@ const SERVICES = {
   "api.dataforseo.com": {
     name: "dataforseo",
     prefix: "/v3/",
-    // The same live endpoints the platform offers (cf-controller/src/proxy.ts).
+    // The same live endpoints the platform offers (sky-controller/src/proxy.ts).
     allow: (m, p) => m === "POST" && /^(dataforseo_labs|serp|keywords_data|on_page|backlinks)\/[a-z0-9_]+(\/[a-z0-9_]+){1,4}\/live(\/advanced|\/regular)?$/.test(p),
     auth: (k) => k.dataforseo && `Basic ${typeof k.dataforseo === "string" ? k.dataforseo : btoa(`${k.dataforseo.login}:${k.dataforseo.password}`)}`,
   },

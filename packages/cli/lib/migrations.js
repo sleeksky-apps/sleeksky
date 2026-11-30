@@ -1,4 +1,4 @@
-// The same check the platform runs (cf-controller/src/migrations.ts); the controller tests that they agree.
+// The same check the platform runs (sky-controller/src/migrations.ts); the controller tests that they agree.
 /** Split SQL into statements, respecting quotes, comments and CREATE TRIGGER … BEGIN … END bodies. */
 export function splitSql(sql) {
   const out = [];

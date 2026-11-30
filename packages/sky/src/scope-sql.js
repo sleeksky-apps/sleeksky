@@ -1,5 +1,5 @@
 // The platform's rules for an app's analytics query (POST https://sky/api/app/analytics/sql), the same as
-// cf-controller/src/analytics.ts: one SELECT; every FROM/JOIN names one of the app's analytics bindings (or a subquery);
+// sky-controller/src/analytics.ts: one SELECT; every FROM/JOIN names one of the app's analytics bindings (or a subquery);
 // no comments, semicolons, quoted names, comma joins, SETTINGS or FORMAT. Each binding is swapped for its dataset.
 // Keep the two in step (PLAN-sky-stub.md: contract tests).
 
