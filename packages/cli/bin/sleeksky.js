@@ -11,8 +11,10 @@ const HELP = `sleeksky: publish apps to the SleekSky platform
 
 Usage
   sleeksky create <folder> [--name "My App"] [--id my-app]   start a new app
-  sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--allow-destructive "<why>"] [--app <dir>]
-                                        publishes the "version" in sleeksky.json (raise it for each release)
+  sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--content] [--allow-destructive "<why>"] [--app <dir>]
+                                        publishes the "version" in sleeksky.json (raise it for each release);
+                                        --content: its products' names, descriptions and features replace
+                                        what the platform edited on the new-app page
   sleeksky secret set --name <NAME>     (value on standard input; app admins only)
   sleeksky secret clear --name <NAME>
   sleeksky secret list

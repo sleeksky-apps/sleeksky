@@ -18,11 +18,14 @@ days, keeping the sign-in in `~/.sleeksky/credentials.json` (readable by you onl
 
 Commands:
 
-- `sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--allow-destructive "<why>"]`: publish the
+- `sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--content] [--allow-destructive "<why>"]`: publish the
   `version` in `sleeksky.json` (like package.json's; raise it for each release, it must be higher than the last). Build the app (the `release.build` command in `sleeksky.json`), bundle it with Wrangler, upload it and register the
   release. A release whose `sleeksky.json` changed waits for the platform's review. Migrations must only add to
   the schema; only files that are new or changed since the last release are checked, so a migration that already
-  shipped doesn't need `--allow-destructive` again.
+  shipped doesn't need `--allow-destructive` again. The platform can edit your products' content (names, descriptions,
+  features, links, icon) on its new-app page; a release keeps those edits unless you pass `--content`, which makes
+  `sleeksky.json`'s content replace them once the release's manifest is approved. New products and variants always
+  start from `sleeksky.json`.
 - `sleeksky create <folder>`: start a new app (the same as `npm create @sleeksky/app <folder>`).
 - `sleeksky secret set --name <NAME>` (value on standard input), `sleeksky secret clear --name <NAME>`,
   `sleeksky secret list`: the package's supplied secrets (admins set and clear them).
