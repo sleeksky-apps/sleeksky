@@ -24,6 +24,17 @@ export interface SkyOptions {
   analytics?: string[];
   /** { BINDING: "dataset" } for analytics/sql (SKY_DATASETS, when set, wins). */
   datasets?: (env: any) => Record<string, string> | Promise<Record<string, string>>;
+  /** sleeksky.json's `connections`: the scopes a connect may ask for (default: any known scope). */
+  connections?: Partial<Record<"google" | "microsoft", { scopes: string[] }>>;
+  /** The app's own OAuth clients for connections (default: env GOOGLE_CLIENT_ID/_SECRET, MICROSOFT_CLIENT_ID/_SECRET). */
+  oauth?: (env: any) => SkyOAuth | Promise<SkyOAuth>;
+  /** The D1 database that keeps connections, in a sky_connections table (default: env.DB). */
+  db?: (env: any) => any;
+}
+
+export interface SkyOAuth {
+  google?: { id: string; secret: string } | null;
+  microsoft?: { id: string; secret: string } | null;
 }
 
 /** The SKY binding's stand-in: bind SKY to this Worker's own "Sky" entrypoint when running on its own. */

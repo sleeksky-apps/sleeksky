@@ -55,3 +55,17 @@ export function skyHas(env: SkyEnv, service: string): Promise<boolean>;
 export function skyManages(env: SkyEnv, what: "domains" | "edge_cache" | "billing" | (string & {})): Promise<boolean>;
 export function skyRelease(env: SkyEnv): Promise<SkyRelease | null>;
 export function forgetSkyInfo(): void;
+
+export type SkyProvider = "google" | "microsoft";
+export interface SkyConnection {
+  id: string; provider: SkyProvider; email: string; name: string | null; scopes: string[];
+  status: "active" | "revoked"; error: string | null; createdAt: number; updatedAt: number; usedAt: number | null;
+}
+export interface SkyAccessToken { access_token: string; token_type: "Bearer"; expires_at: number; provider: SkyProvider; email: string; scopes: string[] }
+export const connections: {
+  start(env: SkyEnv, body: { provider: SkyProvider; redirect: string; state?: string; scopes?: string[]; login_hint?: string }): Promise<{ url: string; expiresAt: number }>;
+  list(env: SkyEnv): Promise<SkyConnection[]>;
+  get(env: SkyEnv, id: string): Promise<SkyConnection>;
+  token(env: SkyEnv, id: string): Promise<SkyAccessToken>;
+  remove(env: SkyEnv, id: string): Promise<{ ok: true }>;
+};

@@ -19,6 +19,7 @@
 
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { scopeSql } from "./scope-sql.js";
+import { CONNECT_PATH, ConnError, connectPage, connectionsApi } from "./connections.js";
 import { DEV_SECRET, devSignin, isLocal, isOwner, secretOf, sign, verify } from "./tokens.js";
 
 class HttpError extends Error {
@@ -236,6 +237,11 @@ async function handle(req, env, options) {
   // Nothing to do off the platform: there's no edge cache, and no "Your apps" list to take the app off.
   if ((path === "/api/app/cache/invalidate" || path === "/api/app/signins/remove") && m === "POST") return json({ ok: true });
 
+  // Connections with the app's own OAuth client (connections.js); the browser part comes from withSky.
+  if (path.startsWith("/api/app/connections")) { const r = await connectionsApi(req, env, options, path); if (r) return r; }
+  if (path.startsWith("/_standalone/connect") && m === "GET")
+    return connectPage(req, env, options, path.slice("/_standalone/connect".length), url.search, req.headers.get("x-sky-origin") || "");
+
   if (path === "/api/app/domains" || path.startsWith("/api/app/domains/"))
     throw new HttpError("Running on its own, custom domains are set up in your own Cloudflare account.", 501);
 
@@ -250,6 +256,10 @@ async function handle(req, env, options) {
  * - name: the app's name in init and emails (default: env.APP_NAME).
  * - analytics: the app's analytics_engine binding names, for analytics/sql (or SKY_DATASETS: {"BINDING":"dataset"}).
  * - datasets(env): { BINDING: "dataset" } for analytics/sql, when the dataset names come from the app's own settings.
+ * - connections: sleeksky.json's `connections`, the scopes connects may ask for (default: any known scope).
+ * - oauth(env): { google?: { id, secret }, microsoft?: { id, secret } }, the app's own OAuth clients for connections
+ *   (default: env GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET, MICROSOFT_CLIENT_ID/MICROSOFT_CLIENT_SECRET).
+ * - db(env): the D1 database that keeps connections (default: env.DB).
  */
 export function createSky(options = {}) {
   return class Sky extends WorkerEntrypoint {
@@ -258,6 +268,7 @@ export function createSky(options = {}) {
         return await handle(req, this.env, options);
       } catch (e) {
         if (e instanceof HttpError) return json({ error: e.message }, e.status);
+        if (e instanceof ConnError) return json({ error: e.message, ...(e.action ? { action: e.action } : {}) }, e.status);
         console.error(`[sky] ${req.method} ${req.url}: ${e?.stack || e}`);
         return json({ error: "Something went wrong. Please try again." }, 500);
       }
@@ -390,6 +401,13 @@ export function withSky(app, { schedules = [], secrets = [], name } = {}) {
       if (env.APP_ID) return app.fetch(req, env, ctx);
       const url = new URL(req.url);
       if (url.pathname === "/_sky" || url.pathname.startsWith("/_sky/")) {
+        // Connecting a Google or Microsoft account: the Sky entrypoint (with createSky's options) does the work.
+        if (url.pathname === CONNECT_PATH || url.pathname.startsWith(`${CONNECT_PATH}/`)) {
+          if (!env.SKY) return new Response("Bind SKY to the Sky entrypoint to connect accounts.", { status: 503 });
+          return env.SKY.fetch(`https://sky/_standalone/connect${url.pathname.slice(CONNECT_PATH.length)}${url.search}`, {
+            headers: { cookie: req.headers.get("cookie") || "", "x-sky-origin": url.origin }, redirect: "manual",
+          });
+        }
         if (url.pathname.startsWith(`${CONSOLE}/`)) return console_(req, env, url, name || env.APP_NAME || "this app");
         return new Response("Not found", { status: 404 });
       }

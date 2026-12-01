@@ -84,3 +84,18 @@ export async function skyRelease(env) {
 
 /** Forget the cached init (tests, or after a change the app made itself). */
 export function forgetSkyInfo() { info = null; }
+
+/**
+ * Connections (manifest `connections`): people's Google or Microsoft accounts, connected through the platform's OAuth
+ * clients (or, running on its own, the app's). Keep the id; ask for a token whenever you call the provider's API.
+ */
+export const connections = {
+  /** { provider, redirect, state?, scopes?, login_hint? } → { url } to send the browser to. */
+  start: (env, body) => sky(env, "/api/app/connections/start", { body }),
+  list: async (env) => (await sky(env, "/api/app/connections")).connections,
+  get: async (env, id) => (await sky(env, `/api/app/connections/${encodeURIComponent(id)}`)).connection,
+  /** { access_token, expires_at, email, scopes }; SkyError 409 with data.action.reconnect when access was revoked. */
+  token: (env, id) => sky(env, `/api/app/connections/${encodeURIComponent(id)}/token`, { method: "POST" }),
+  /** Disconnect: revoked at Google and forgotten. */
+  remove: (env, id) => sky(env, `/api/app/connections/${encodeURIComponent(id)}`, { method: "DELETE" }),
+};

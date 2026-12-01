@@ -31,6 +31,22 @@ export default withSky(app, { schedules: manifest.schedules, name: manifest.name
 "triggers": { "crons": ["*/15 * * * *"] }
 ```
 
+## Connections (Gmail, Google Calendar, Microsoft 365)
+
+With `connections` in `sleeksky.json`, people connect their Google or Microsoft account and the app gets access
+tokens without OAuth credentials of its own:
+
+```js
+import { connections } from "@sleeksky/sky";
+const { url } = await connections.start(env, { provider: "google", redirect: `${origin}/connected`, state });
+// …browser comes back to /connected?connection=c-…&state=…
+const c = await connections.get(env, id);              // { id, provider, email, name, scopes, status }
+const { access_token } = await connections.token(env, id);
+await connections.remove(env, id);                      // disconnect
+```
+
+A `SkyError` with status `409` and `data.action.reconnect` from `token` means the person revoked access.
+
 ## What the stand-in does
 
 | SKY call | Running on its own |
@@ -42,6 +58,7 @@ export default withSky(app, { schedules: manifest.schedules, name: manifest.name
 | `POST https://sky/api/app/mail/conversation/send` | Conversational mail: the platform's checks (`from` required, no `replyTo`, `inReplyTo`/`references` as Message-IDs), then `mail` from `<from>@MAIL_CONVERSATION_DOMAIN` (else `MAIL_FROM`, and replies can't come back), with the threading headers |
 | `POST https://sky/api/app/mail/signin-code` | Sends with `mail` (Resend by default) |
 | `POST https://sky/api/app/analytics/sql` | The platform's query rules, then the Analytics Engine SQL API (`FORMAT JSON`, as on the platform) |
+| `https://sky/api/app/connections…` | Connections with your own OAuth client: the start link is on your app (`/_sky/console/connect`, served by `withSky`), tokens are sealed (with `SKY_SECRET`, or a key it makes and keeps in the same D1) in a `sky_connections` table of `env.DB`. Register `<app>/_sky/console/connect/google/callback` (and `/microsoft/callback`) as redirect URIs |
 | `cache/invalidate`, `signins/remove` | `200`, nothing to do |
 | `domains` | `501`: set up domains in your own Cloudflare account |
 
@@ -61,6 +78,7 @@ you in straight away as an owner.
 | `MAIL_CONVERSATION_DOMAIN` | `/api/app/mail/conversation/send` sends from `<from>@` this domain (the platform uses `<from>--<subdomain>@sleeksky.app`). Verify it with your mail provider, and route its mail to your app yourself if you want replies. Without it, conversational mail comes from `MAIL_FROM`. |
 | `OPENROUTER_API_KEY`, `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` | Your own service keys. Or pass `keys` to `createSky`. |
 | `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN`, `SKY_DATASETS` | Reading Analytics Engine; `SKY_DATASETS` maps binding to dataset (`{"PAGEVIEWS":"my_pageviews"}`). |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Your own OAuth clients for connections (on the platform, the platform's are used). Or pass `oauth` to `createSky`. |
 | `APP_NAME`, `APP_URL` | Shown in init and emails; the origin used when running schedules. |
 
 Keys and datasets kept somewhere else (the app's own settings table):
