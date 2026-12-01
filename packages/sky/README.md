@@ -47,6 +47,25 @@ await connections.remove(env, id);                      // disconnect
 
 A `SkyError` with status `409` and `data.action.reconnect` from `token` means the person revoked access.
 
+## MCP (who an assistant is acting for)
+
+Add an `mcp` block to `sleeksky.json` and serve your MCP server at `/_mcp` (or `/_mcp/<key>`). The platform does the
+whole OAuth flow on your app's own hosts (sign-in with email or Google, consent, tokens) and checks every call's token
+before it reaches you. Read who the call is for:
+
+```js
+import { mcpIdentity, mcpConnections } from "@sleeksky/sky";
+
+const who = mcpIdentity(request, env); // { userId, email, name, role, grant, client, scopes, key } or null
+if (!who) return new Response("Unauthorized", { status: 401 });
+
+await mcpConnections.list(env, who.email);   // that person's connected assistants
+await mcpConnections.revoke(env, id, email);  // disconnect one
+```
+
+`mcpIdentity` trusts the headers only on the platform (`APP_ID`) or behind `withSky({ mcp })`, which plays the
+platform's part when the app runs on its own (see **MCP** below). See the platform docs (MCP) for the manifest block.
+
 ## What the stand-in does
 
 | SKY call | Running on its own |
@@ -66,6 +85,15 @@ A `SkyError` with status `409` and `data.action.reconnect` from `token` means th
 sign-in works unchanged: build the URL as `` `${env.CONSOLE_URL}/auth` `` (not `new URL("/auth", CONSOLE_URL)`). The
 page emails a sign-in link; owners are the emails in `OWNER_EMAILS`. With `DEV_SIGNIN=1` on a local address, it signs
 you in straight away as an owner.
+
+**MCP.** Pass the manifest's `mcp` to `withSky` (`withSky(app, { …, mcp: manifest.mcp })`) and it plays the
+platform's MCP OAuth too: discovery (`/.well-known/oauth-*`), `/_sky/oauth/*` (register, authorize, consent, token)
+and the token check on `/_mcp` and `mcp.api`, with the same `x-sky-user-*` headers, so `mcpIdentity` works
+unchanged. Connecting signs in through the page above (straight in with `DEV_SIGNIN=1` locally). Nothing is stored:
+it's all signed with `SKY_SECRET`, so revoking does nothing (tokens run out: an hour, 30 days for refresh) and changing
+`SKY_SECRET` ends every connection. `x-sky-*` headers sent from outside are always dropped. With static assets, add
+`/_mcp`, `/_mcp/*`, `/.well-known/*` and `/_sky/*` to `run_worker_first` in your local `wrangler.jsonc`. Try it with
+`npx @modelcontextprotocol/inspector` at `http://localhost:<port>/_mcp`.
 
 ## Settings (running on its own)
 

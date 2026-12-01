@@ -47,4 +47,6 @@ export interface Secret { name: string; kind: string }
 type Handler = { fetch(req: Request, env: any, ctx: ExecutionContext): Response | Promise<Response>; [k: string]: any };
 
 /** Wrap the app's default export: sign-in page, /_sky/* refused from outside, schedules from a cron, random secrets. No-op on the platform. */
-export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string }): ExportedHandler<any>;
+/** sleeksky.json's `mcp`: with it, withSky plays the platform's MCP OAuth for /_mcp (and mcp.api) off the platform. */
+export interface McpSpec { consent?: string[]; api?: string }
+export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string; mcp?: McpSpec }): ExportedHandler<any>;

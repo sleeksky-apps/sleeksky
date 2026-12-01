@@ -69,3 +69,12 @@ export const connections: {
   token(env: SkyEnv, id: string): Promise<SkyAccessToken>;
   remove(env: SkyEnv, id: string): Promise<{ ok: true }>;
 };
+
+/** Who an MCP call is for, from the platform's x-sky-* headers (null off the platform or without a token). */
+export interface McpIdentity { userId: number; email: string; name: string; /** owner: a member of the app's account; staff: SleekSky support; user: anyone else the account's sign-in rule admits. */ role: "owner" | "staff" | "user"; grant: string; client: string; scopes: string[]; key: string | null }
+export function mcpIdentity(req: Request, env: SkyEnv & { APP_ID?: string }): McpIdentity | null;
+export interface McpConnection { id: string; client: string; resource: string; origin: string; email: string; created_at: number; last_used_at: number | null }
+export const mcpConnections: {
+  list(env: SkyEnv, email?: string): Promise<McpConnection[]>;
+  revoke(env: SkyEnv, id: string, email?: string): Promise<boolean>;
+};

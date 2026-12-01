@@ -20,7 +20,8 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { scopeSql } from "./scope-sql.js";
 import { CONNECT_PATH, ConnError, connectPage, connectionsApi } from "./connections.js";
-import { DEV_SECRET, devSignin, isLocal, isOwner, secretOf, sign, verify } from "./tokens.js";
+import { DEV_SECRET, MCP_STANDIN, devSignin, isLocal, isOwner, secretOf, sign, verify } from "./tokens.js";
+import { mcpStandin } from "./mcp-standin.js";
 
 class HttpError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -392,14 +393,31 @@ const everyMinutes = (every) => {
  *   the clock. Set a cron at least as often as the shortest schedule ("*\/15 * * * *").
  * - With `secrets` (sleeksky.json's), each `random` secret env doesn't set is made from SKY_SECRET, as the platform
  *   would make it (see withSecrets).
- * Options: { schedules, secrets, name } (name: shown on the sign-in page; default APP_NAME).
+ * - With `mcp` (sleeksky.json's), it plays the platform's MCP OAuth (mcp-standin.js): /.well-known/oauth-*, /_sky/oauth/*,
+ *   and the token check on /_mcp and mcp.api, which reach the app with the same x-sky-user-* headers. Sign-in is the
+ *   page above (straight in with DEV_SIGNIN=1 locally). Every other request has its x-sky-* headers removed.
+ * Options: { schedules, secrets, name, mcp } (name: shown on the sign-in page; default APP_NAME).
  * On the platform (APP_ID set) the app's handlers are called unchanged.
  */
-export function withSky(app, { schedules = [], secrets = [], name } = {}) {
+export function withSky(app, { schedules = [], secrets = [], name, mcp } = {}) {
   const wrapped = {
     async fetch(req, env, ctx) {
       if (env.APP_ID) return app.fetch(req, env, ctx);
       const url = new URL(req.url);
+      // MCP, as the platform does it (mcp-standin.js). x-sky-* headers only ever come from here.
+      if ([...req.headers.keys()].some((h) => h.startsWith("x-sky-"))) {
+        req = new Request(req);
+        for (const h of [...req.headers.keys()]) if (h.startsWith("x-sky-")) req.headers.delete(h);
+      }
+      if (mcp) {
+        const r = await mcpStandin(req, env, url, { mcp, secret: secretOf(env, devSignin(env, url)), name: name || env.APP_NAME || "this app", consolePath: CONSOLE });
+        if (r instanceof Response) return r;
+        if (r) {
+          env = await withSecrets(env, secrets, isLocal(url));
+          if (!env.CONSOLE_URL) env = { ...env, CONSOLE_URL: url.origin + CONSOLE };
+          return app.fetch(r.req, { ...env, [MCP_STANDIN]: true }, ctx);
+        }
+      }
       if (url.pathname === "/_sky" || url.pathname.startsWith("/_sky/")) {
         // Connecting a Google or Microsoft account: the Sky entrypoint (with createSky's options) does the work.
         if (url.pathname === CONNECT_PATH || url.pathname.startsWith(`${CONNECT_PATH}/`)) {

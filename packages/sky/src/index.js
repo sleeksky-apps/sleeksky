@@ -99,3 +99,23 @@ export const connections = {
   /** Disconnect: revoked at Google and forgotten. */
   remove: (env, id) => sky(env, `/api/app/connections/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
+
+/**
+ * Who an MCP call is for (docs/mcp.md). On SleekSky, the platform runs OAuth for the app's MCP server at /_mcp (and the
+ * manifest's mcp.api prefix): the dispatch Worker checks the token and passes the person on as x-sky-* headers, which
+ * nothing else can set. Running on its own, withSky({ mcp }) plays that part (mcp-standin.js) and marks env so.
+ * Returns null when the request carries no identity, and always when neither vouches for the headers.
+ */
+export function mcpIdentity(req, env) {
+  if (!env?.APP_ID && !env?.[Symbol.for("sleeksky.mcp-standin")]) return null;
+  const h = req.headers, id = h.get("x-sky-user-id"), email = h.get("x-sky-user-email");
+  if (!id || !email) return null;
+  const dec = (v) => { try { return decodeURIComponent(v || ""); } catch { return ""; } };
+  return { userId: Number(id), email, name: dec(h.get("x-sky-user-name")), role: h.get("x-sky-user-role") || "user", grant: h.get("x-sky-grant") || "", client: dec(h.get("x-sky-client")) || "AI assistant", scopes: (h.get("x-sky-scopes") || "").split(" ").filter(Boolean), key: h.get("x-sky-mcp-key") };
+}
+
+/** The app's connected assistants (MCP connections), and disconnecting one. email narrows to one person's. */
+export const mcpConnections = {
+  list: (env, email) => sky(env, `/api/app/mcp/connections${email ? `?email=${encodeURIComponent(email)}` : ""}`).then((r) => r.connections),
+  revoke: (env, id, email) => sky(env, `/api/app/mcp/connections/${encodeURIComponent(id)}${email ? `?email=${encodeURIComponent(email)}` : ""}`, { method: "DELETE" }).then((r) => r.ok),
+};

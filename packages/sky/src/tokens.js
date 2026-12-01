@@ -5,6 +5,12 @@
 const enc = new TextEncoder();
 export const DEV_SECRET = "sleeksky-dev-signin-only";
 
+/**
+ * Set on env (a symbol key: no var, header or request can make one) by withSky when the stand-in checked an MCP call's
+ * token itself, so mcpIdentity can trust the x-sky-* headers off the platform too.
+ */
+export const MCP_STANDIN = Symbol.for("sleeksky.mcp-standin");
+
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromB64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
