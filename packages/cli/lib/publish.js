@@ -3,7 +3,9 @@
 // last release); its "release" part says how to build it:
 //   { "build": "<shell command>", "config": "<wrangler config to bundle with>", "assets_dir": "<built static files>" }
 // Steps: check new or changed migrations only add to the schema (refused otherwise, unless --allow-destructive gives
-// a reason; files earlier releases shipped unchanged are skipped);
+// a reason; files earlier releases shipped unchanged are skipped). A release with destructive migrations is published
+// as breaking: the platform installs it with the app offline, runs each such file as one batch and offers no rollback
+// past it, so it needs a --data-note telling owners what changes;
 // build; `wrangler deploy --dry-run --outdir` for the modules; upload modules, migrations and static files
 // (PUT <console>/api/releases/<package>/<version>/<file>); register (POST <console>/api/releases).
 // The token is the person's sign-in for this app (auth.js). If sleeksky.json differs from the approved manifest, the
@@ -62,12 +64,15 @@ export async function publish(args, { controller, token }) {
   const toCheck = migrationsToCheck(migrations, released, text);
   if (released && toCheck.length < migrations.length) console.log(`Checking ${toCheck.length} new or changed migration${toCheck.length === 1 ? "" : "s"} (${migrations.length - toCheck.length} already released).`);
   const problems = toCheck.flatMap((f) => checkAdditive(f, text(f)));
+  const breaking = problems.length > 0;
   if (problems.length) {
     console.error(`${problems.length} migration statement${problems.length === 1 ? " isn't" : "s aren't"} additive:`);
     for (const p of problems) console.error(`  ${p.file} #${p.statement}: ${p.reason}\n      ${p.sql}`);
     if (typeof args["allow-destructive"] !== "string")
       die("\nApps run old code against the new schema during an update, and rollbacks keep the schema.\nAdd instead of changing (new column or table), or pass --allow-destructive \"<reason>\" if this is safe.");
-    console.error(`Continuing: --allow-destructive "${args["allow-destructive"]}"`);
+    if (!args["data-note"] || typeof args["data-note"] !== "string")
+      die("\nA release with destructive migrations is breaking: it can't be rolled back. Pass --data-note \"<what changes for owners>\".");
+    console.error(`Continuing as a breaking release (no rollback past it): --allow-destructive "${args["allow-destructive"]}"`);
   }
 
   // 1. build and bundle
@@ -127,7 +132,7 @@ export async function publish(args, { controller, token }) {
   const body = await request(`${controller}/api/releases`, {
     method: "POST", token,
     json: {
-      notes: String(args.notes || "").split("|").join("\n"), dataNote: args["data-note"] || null, security: !!args.security, content: !!args.content,
+      notes: String(args.notes || "").split("|").join("\n"), dataNote: args["data-note"] || null, security: !!args.security, content: !!args.content, breaking,
       migrations, mainModule: main, modules, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags || [],
       manifest, assets: manifest.assets ? assets : null,
     },
