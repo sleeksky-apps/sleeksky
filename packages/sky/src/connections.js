@@ -10,10 +10,10 @@ import { sign, verify } from "./tokens.js";
 export const SCOPES = {
   google: Object.fromEntries([
     "gmail.send", "gmail.readonly", "gmail.modify", "gmail.compose", "gmail.labels", "gmail.settings.basic",
-    "calendar", "calendar.events", "calendar.readonly", "calendar.events.readonly", "contacts.readonly",
+    "calendar", "calendar.events", "calendar.readonly", "calendar.events.readonly", "calendar.freebusy", "contacts.readonly",
   ].map((s) => [s, `https://www.googleapis.com/auth/${s}`])),
   microsoft: Object.fromEntries([
-    "Mail.Send", "Mail.Read", "Mail.ReadWrite", "MailboxSettings.Read", "Calendars.Read", "Calendars.ReadWrite", "Contacts.Read",
+    "Mail.Send", "Mail.Read", "Mail.ReadWrite", "MailboxSettings.Read", "Calendars.ReadBasic", "Calendars.Read", "Calendars.ReadWrite", "Contacts.Read",
   ].map((s) => [s, `https://graph.microsoft.com/${s}`])),
 };
 const BASE = {
