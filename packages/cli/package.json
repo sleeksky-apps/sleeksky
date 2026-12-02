@@ -1,6 +1,6 @@
 {
   "name": "@sleeksky/cli",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Publish apps to the SleekSky platform: releases and app secrets.",
   "type": "module",
   "bin": {
