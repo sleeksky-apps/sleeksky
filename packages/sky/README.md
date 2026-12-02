@@ -155,6 +155,21 @@ the stand-in signs with that app's secret (leave `secret` out when both run with
 person in `x-sky-user-token` with `via: agent:<agent app name>`, as on the platform, and its own rules still apply
 (e.g. whether the person is on its team).
 
+**Gateway tools** (`@sleeksky/sky/agent`). Rather than giving the model every tool of every app up front, give it three
+fixed tools and let it load an app's tools when a task needs them:
+
+```js
+import { agentGateway } from "@sleeksky/sky/agent";
+const gw = agentGateway(env, { as: req, client: "SleekSite" }); // one per person and conversation
+// tools for the model: gw.definitions  (apps_list, app_tools, app_call)
+// when the model calls one: const result = await gw.run(name, input);
+```
+
+`apps_list` lists the account's other apps with MCP; `app_tools(app, query?)` gives one app's tools with their
+schemas (cached for the gateway); `app_call(app, tool, args)` runs one as the person. Results longer than 20,000
+characters are cut with a note, and errors come back as `{ error }` for the model to read. Write your own tools only
+where the model would just be copying data (hundreds of records, a fixed daily flow).
+
 ## Settings (running on its own)
 
 | Name | |
