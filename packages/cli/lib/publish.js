@@ -132,7 +132,7 @@ export async function publish(args, { controller, token }) {
   const body = await request(`${controller}/api/releases`, {
     method: "POST", token,
     json: {
-      notes: String(args.notes || "").split("|").join("\n"), dataNote: args["data-note"] || null, security: !!args.security, content: !!args.content, breaking,
+      notes: String(args.notes || "").split("|").join("\n"), dataNote: args["data-note"] || null, security: !!args.security, beta: !!args.beta, content: !!args.content, breaking,
       migrations, mainModule: main, modules, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags || [],
       manifest, assets: manifest.assets ? assets : null,
     },

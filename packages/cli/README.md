@@ -18,9 +18,10 @@ days, keeping the sign-in in `~/.sleeksky/credentials.json` (readable by you onl
 
 Commands:
 
-- `sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--content] [--allow-destructive "<why>"]`: publish the
+- `sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--beta] [--content] [--allow-destructive "<why>"]`: publish the
   `version` in `sleeksky.json` (like package.json's; raise it for each release, it must be higher than the last). Build the app (the `release.build` command in `sleeksky.json`), bundle it with Wrangler, upload it and register the
-  release. A release whose `sleeksky.json` changed waits for the platform's review. Migrations must only add to
+  release. `--beta` publishes it as a beta: only accounts that turned on beta access get it, until you make it
+  generally available (Make GA on the package's Releases page). A release whose `sleeksky.json` changed waits for the platform's review. Migrations must only add to
   the schema; only files that are new or changed since the last release are checked, so a migration that already
   shipped doesn't need `--allow-destructive` again. A release that needs `--allow-destructive` is published as
   breaking and also needs `--data-note`: the platform installs it with the app offline, runs each such migration file as
