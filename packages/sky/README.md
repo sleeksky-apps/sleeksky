@@ -61,6 +61,27 @@ Each interface has a mode, `none`, `optional` or `required`; `sky.users` in `sle
 is never treated as a call from the app. Sessions renew themselves: `withSky` writes the renewed cookie on the
 response (or use `renewedSessionCookie(req)`).
 
+## Being told about people (`POST /_sky/users`)
+
+With `"users_endpoint": true` in `sleeksky.json`, the platform tells your app about a person before they ever open it: today, the account owner who set the app up (role `owner`), right after setup, before an assistant's first call and when a release is installed. Give `withSky` a `users` handler:
+
+```js
+export default withSky(app, {
+  users: {
+    async upsert(env, { email, name, platform_user_id, role, reason }) {
+      // role is the platform role: "owner" | "staff" | "member". Map it to your own roles. Must be idempotent.
+      await ensurePerson(env, email, name, { admin: role === "owner" });
+      return { ok: true }; // or { ok: false, error } to refuse
+    },
+  },
+});
+```
+
+- Body: `{ "op": "upsert", "user": { email, name, platform_user_id, role }, "reason": "provision" }`. `withSky` checks it (400), checks the signature (401), calls the handler and answers `{ ok: true }` (422 for `{ ok: false }`, 500 if it throws). Without `users`, `/_sky/users` is 404.
+- Signature: `x-sky-signature: t=<unix seconds>,v1=<hex HMAC-SHA256(key, "<t>.POST /_sky/users.<body>")>`, good for 5 minutes. The key is `SKY_CALL_KEY`, which the platform sets on every app; off the platform it's derived from `SKY_SECRET` (or the development secret with `DEV_SIGNIN=1` locally). `signSkyCall` / `verifySkyCall` are exported if you need them.
+- Keep your join-on-sign-in: the push can fail (the platform retries), and the app must still let its owner in.
+- Locally: `POST https://sky/_standalone/users` with `{ "user": { "email": "...", "role": "owner" } }` on the SKY binding (or `callSkyUsers(origin, await skyCallKey(env, true), user)` from `@sleeksky/sky/standalone`) calls your app's `/_sky/users` at `APP_URL` (default `http://localhost:8787`), signed.
+
 ## Shared files (account, package, user)
 
 An R2 binding with a `scope` in `sleeksky.json` is a folder shared with the package's other apps (the platform's

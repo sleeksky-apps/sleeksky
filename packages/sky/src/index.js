@@ -211,3 +211,6 @@ export const mcpConnections = {
   list: (env, email) => sky(env, `/api/app/mcp/connections${email ? `?email=${encodeURIComponent(email)}` : ""}`).then((r) => r.connections),
   revoke: (env, id, email) => sky(env, `/api/app/mcp/connections/${encodeURIComponent(id)}${email ? `?email=${encodeURIComponent(email)}` : ""}`, { method: "DELETE" }).then((r) => r.ok),
 };
+
+// Signed calls from the platform into the app (POST /_sky/users): sky-call.js.
+export { signSkyCall, verifySkyCall, SIGNATURE_HEADER } from "./sky-call.js";

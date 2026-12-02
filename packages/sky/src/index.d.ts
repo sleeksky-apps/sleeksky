@@ -120,3 +120,9 @@ export const mcpConnections: {
   list(env: SkyEnv, email?: string): Promise<McpConnection[]>;
   revoke(env: SkyEnv, id: string, email?: string): Promise<boolean>;
 };
+
+/** The x-sky-signature value for a platform call: t=<unix s>,v1=<hex HMAC-SHA256(key, "<t>.<METHOD> <path>.<body>")>. */
+export function signSkyCall(key: string, call: { method?: string; path: string; body?: string; now?: number }): Promise<string>;
+/** Whether an x-sky-signature header is a good signature of this call, made within the last 5 minutes. */
+export function verifySkyCall(key: string | null | undefined, header: string | null | undefined, call: { method?: string; path: string; body?: string; now?: number }): Promise<boolean>;
+export const SIGNATURE_HEADER: "x-sky-signature";

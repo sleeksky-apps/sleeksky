@@ -23,6 +23,8 @@ import { CONNECT_PATH, ConnError, connectPage, connectionsApi } from "./connecti
 import { DEV_SECRET, MCP_STANDIN, devSignin, isLocal, isOwner, secretOf, sign, verify } from "./tokens.js";
 import { mcpStandin } from "./mcp-standin.js";
 import { wrapShared } from "./shared-local.js";
+import { callSkyUsers, serveUsers, skyCallKey } from "./sky-call.js";
+export { signSkyCall, verifySkyCall, skyCallKey, callSkyUsers, SIGNATURE_HEADER } from "./sky-call.js";
 import {
   MCP_TTL, SESSION_HEADER, SESSION_TTL, TOKEN_HEADER, interfaceOf, modeRefusal, needsRenewal, parseTtl, peekClaims,
   readUserToken, renewals, sessionCookie, signUserToken, signingKey, userSettings,
@@ -325,6 +327,17 @@ async function handle(req, env, options) {
     return json({ ok: true, from });
   }
 
+  // Only for local development (sleeksky dev): tell the app about a person the way the platform does, a signed
+  // POST /_sky/users to APP_URL (default http://localhost:8787). Body: { user: { email, name, role }, reason }.
+  if (path === "/_standalone/users" && m === "POST") {
+    const b = await readJson(req);
+    const origin = env.APP_URL || "http://localhost:8787";
+    const key = await skyCallKey(env, isLocal(origin));
+    if (!key) throw new HttpError("Set SKY_SECRET (or DEV_SIGNIN=1 locally) to sign calls to the app.", 503);
+    const r = await callSkyUsers(origin, key, b.user || {}, { reason: b.reason || "dev" });
+    return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
+  }
+
   // Only for withSky's sign-in page (not a platform call): send its sign-in link.
   if (path === "/_standalone/mail" && m === "POST") {
     const b = await readJson(req);
@@ -425,6 +438,7 @@ function withRenewal(req, res) {
 // ---------------------------------------------------------------- withSky: sign-in page and schedules
 
 const CONSOLE = "/_sky/console";
+const USERS_PATH = "/_sky/users";
 const HANDLERS = ["queue", "email", "tail", "trace", "tailStream"];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -539,16 +553,21 @@ const everyMinutes = (every) => {
  * - With `mcp` (sleeksky.json's), it plays the platform's MCP OAuth (mcp-standin.js): /.well-known/oauth-*, /_sky/oauth/*,
  *   and the token check on /_mcp and mcp.api, which reach the app with the same x-sky-user-* headers. Sign-in is the
  *   page above (straight in with DEV_SIGNIN=1 locally). Every other request has its x-sky-* headers removed.
- * Options: { schedules, secrets, name, mcp } (name: shown on the sign-in page; default APP_NAME).
+ * - With `users` ({ upsert(env, { email, name, platform_user_id, role, reason }) }), it serves POST /_sky/users, on
+ *   and off the platform: the platform (or the stand-in's https://sky/_standalone/users) tells the app about a person,
+ *   signed with x-sky-signature (sky-call.js). Without `users`, /_sky/users is 404. Needs sleeksky.json "users_endpoint": true.
+ * Options: { schedules, secrets, name, mcp, users } (name: shown on the sign-in page; default APP_NAME).
  * On the platform (APP_ID set) the app's handlers are called unchanged.
  */
-export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [], package: pkg } = {}) {
+export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [], package: pkg, users } = {}) {
   // Shared folders (resources.r2 with a scope) on local buckets, with the platform's rules (shared-local.js).
   const local = (env) => wrapShared(env, r2, pkg || "local");
   const wrapped = {
     async fetch(req, env, ctx) {
-      if (env.APP_ID) return withRenewal(req, await app.fetch(req, env, ctx));
       const url = new URL(req.url);
+      // The platform telling the app about a person (sky-call.js): signed, and only with a users handler.
+      if (url.pathname === USERS_PATH) return serveUsers(req, env, users, await skyCallKey(env, isLocal(url)));
+      if (env.APP_ID) return withRenewal(req, await app.fetch(req, env, ctx));
       // MCP, as the platform does it (mcp-standin.js). x-sky-* headers only ever come from here.
       if ([...req.headers.keys()].some((h) => h.startsWith("x-sky-"))) {
         req = new Request(req);

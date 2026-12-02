@@ -66,4 +66,19 @@ export interface McpSpec { consent?: string[]; api?: string }
  * r2 and package: sleeksky.json's resources.r2 and id. Off the platform, each binding with a shared scope (account,
  * package, user) is a local R2 bucket in wrangler.jsonc, which withSky wraps with the platform's rules.
  */
-export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string; mcp?: McpSpec; r2?: { binding: string; scope?: string; access?: string }[]; package?: string }): ExportedHandler<any>;
+/** A person the platform tells the app about (POST /_sky/users). role is the platform role; the app maps it to its own. */
+export interface SkyUserUpsert {
+  email: string; name: string; platform_user_id: string | null; role: "owner" | "staff" | "member";
+  /** Why: "provision" (app set up), "agent" (before an agent call), "release", "resync", "dev". */
+  reason: string | null;
+}
+export interface SkyUsersHandler {
+  /** Add or update the person; idempotent. Return { ok: false, error } to refuse. Needs sleeksky.json "users_endpoint": true. */
+  upsert(env: any, user: SkyUserUpsert): { ok: boolean; error?: string } | void | Promise<{ ok: boolean; error?: string } | void>;
+}
+export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string; mcp?: McpSpec; r2?: { binding: string; scope?: string; access?: string }[]; package?: string; users?: SkyUsersHandler }): ExportedHandler<any>;
+export { signSkyCall, verifySkyCall, SIGNATURE_HEADER } from "./index";
+/** The key platform calls are signed with: env.SKY_CALL_KEY, or off the platform one derived from SKY_SECRET. */
+export function skyCallKey(env: any, local?: boolean): Promise<string | null>;
+/** Call an app's POST /_sky/users as the platform does (local development, tests). */
+export function callSkyUsers(appUrl: string, key: string, user: { email: string; name?: string; role: "owner" | "staff" | "member"; platform_user_id?: string }, opts?: { reason?: string; op?: "upsert"; fetch?: typeof fetch }): Promise<Response>;

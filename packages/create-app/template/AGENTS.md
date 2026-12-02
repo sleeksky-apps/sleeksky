@@ -15,6 +15,10 @@ Rules:
   `sleeksky.json`; the `wrangler.jsonc` cron only runs them when the app runs on its own (`withSky`). No routes or
   `workers_dev`.
 - Owners come from platform sign-in (`owner: true`). Never add a "first user is admin" path.
+- To know the owner before their first visit (for example so an assistant can act for them right away), set
+  `"users_endpoint": true` in `sleeksky.json` and pass `withSky(app, { users: { async upsert(env, { email, name, role })
+  { ...; return { ok: true }; } } })` (`@sleeksky/sky` 0.10+). `role` is the platform role (`owner`/`staff`/`member`);
+  map it to yours, idempotently, reusing your sign-in upsert. Keep join-on-sign-in: the push can fail.
 - New hosts to fetch go in `egress`, new keys in `secrets`, new storage in `resources`: each is a manifest change
   that the platform reviews.
 - Publish: raise `version` in `sleeksky.json`, then `npx sleeksky publish`. The first publish opens the browser for the person to sign in and
