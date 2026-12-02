@@ -22,9 +22,47 @@ import { scopeSql } from "./scope-sql.js";
 import { CONNECT_PATH, ConnError, connectPage, connectionsApi } from "./connections.js";
 import { DEV_SECRET, MCP_STANDIN, devSignin, isLocal, isOwner, secretOf, sign, verify } from "./tokens.js";
 import { mcpStandin } from "./mcp-standin.js";
+import {
+  MCP_TTL, SESSION_HEADER, SESSION_TTL, TOKEN_HEADER, interfaceOf, modeRefusal, needsRenewal, parseTtl, peekClaims,
+  readUserToken, renewals, sessionCookie, signUserToken, signingKey, userSettings,
+} from "./users.js";
 
 class HttpError extends Error {
-  constructor(message, status = 400) { super(message); this.status = status; }
+  constructor(message, status = 400, code, action) { super(message); this.status = status; this.code = code; this.action = action; }
+}
+
+// ---------------------------------------------------------------- user tokens (docs/sky-users.md), as the platform makes them
+
+// Signed with a key derived from SKY_SECRET (or the development secret). Off the platform nothing is stored: a
+// signed-out session stays valid until it expires, and there are no other people to remove.
+const userSecret = (env) => `${env.SKY_SECRET || DEV_SECRET}:user-token`;
+const appIdOf = (env) => env.SKY_APP_ID || "local";
+
+async function mintUser(env, who, x) {
+  const iat = Math.floor(Date.now() / 1000);
+  const claims = {
+    iss: "sky", aud: appIdOf(env), sub: String(who.sub ?? 0), email: who.email, name: who.name || "", role: who.role || (who.owner ? "owner" : "member"),
+    dev: !!(who.dev ?? who.owner), sid: x.sid, kind: x.kind, ...(x.via ? { via: x.via } : {}), ...(x.grant ? { grant: x.grant } : {}),
+    ...(x.purpose ? { purpose: x.purpose } : {}), iat, exp: iat + x.ttl,
+  };
+  return { token: await signUserToken(claims, userSecret(env)), expires_at: claims.exp * 1000 };
+}
+
+/** An MCP call's token, for the stand-in's MCP (mcp-standin.js). */
+export const mcpUserToken = async (env, t) => (await mintUser(env, { email: t.email, name: t.name, role: t.role === "user" ? "member" : t.role, owner: t.role === "owner" }, { kind: "mcp", sid: "local", ttl: MCP_TTL, via: `mcp:${t.client || "AI assistant"}` })).token;
+
+/** The person on a SKY call, checked like the platform does (minus ended sessions); null for a call as the app. */
+async function callerOf(env, req) {
+  const raw = req.headers.get(TOKEN_HEADER);
+  if (!raw) return null;
+  const c = await readUserToken(raw, (await signingKey(userSecret(env))).publicKey);
+  if (!c) {
+    const p = peekClaims(raw);
+    if (p?.exp && p.exp * 1000 <= Date.now()) throw new HttpError("The person's token has expired. Sign them in again.", 401, "user_expired", { signin: true });
+    throw new HttpError("The person's token isn't valid.", 401, "user_invalid", { signin: true });
+  }
+  if (c.aud !== appIdOf(env)) throw new HttpError("That token is for another app.", 401, "user_invalid", { signin: true });
+  return c;
 }
 const json = (data, status = 200) => Response.json(data, { status });
 const readJson = async (req) => { try { return await req.json(); } catch { return {}; } };
@@ -118,6 +156,14 @@ async function handle(req, env, options) {
   const url = new URL(req.url), m = req.method, path = url.pathname;
   const keysOf = async () => (options.keys ? (await options.keys(env)) ?? {} : envKeys(env));
 
+  // Who the call is for, and whether the interface needs a person (the manifest's sky.users, via createSky({ users })).
+  const caller = await callerOf(env, req);
+  const iface = interfaceOf(url.hostname, m, path);
+  if (iface) {
+    const no = modeRefusal(userSettings(options.users)[iface], caller?.kind ?? null);
+    if (no) throw new HttpError(no.error, no.status, no.code, no.status === 401 ? { signin: true } : undefined);
+  }
+
   // Platform services at their own URLs, with the app's own keys.
   const svc = SERVICES[url.hostname];
   if (svc) {
@@ -140,6 +186,7 @@ async function handle(req, env, options) {
       app: { id: env.SKY_APP_ID || "local", name: options.name || env.APP_NAME || "My app", subdomain: null, product: null, account: null },
       // A short ttl: answering is local and cheap, and a key saved in the app's settings should show up soon.
       services, allowance: null, storage: "ok", managed: [], ttl: 30,
+      users: userSettings(options.users), user_token_key: (await signingKey(userSecret(env))).publicKey,
       // Where the app's mail comes from here (the platform names its own addresses; null: not set up).
       mail: { transactional: env.MAIL_FROM || null, conversational: env.MAIL_CONVERSATION_DOMAIN ? `*@${env.MAIL_CONVERSATION_DOMAIN}` : null },
     });
@@ -153,7 +200,21 @@ async function handle(req, env, options) {
     const secret = secretOf(env, dev);
     const p = secret && (await verify(secret, b.code, "auth"));
     if (!p || p.redirect !== redirect) throw new HttpError("That sign-in code isn't valid, or has expired. Please sign in again.", 400);
-    return json({ email: p.email, name: p.name ?? null, owner: !!p.owner, staff: false });
+    const session = await mintUser(env, { email: p.email, name: p.name, owner: !!p.owner }, { kind: "session", sid: "local", ttl: SESSION_TTL });
+    return json({ email: p.email, name: p.name ?? null, owner: !!p.owner, staff: false, session: { value: session.token, expires_at: session.expires_at } });
+  }
+
+  // Signing out: nothing is stored here, so there's nothing to end; the app clears its cookie.
+  if (path === "/auth/signout" && m === "POST") return json({ ok: true });
+
+  if (path === "/api/app/jobs/token" && m === "POST") {
+    const b = await readJson(req);
+    const purpose = String(b.purpose ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 80);
+    if (!purpose) throw new HttpError('purpose is required: a short label for the work, such as "build g_352f".');
+    const ttl = parseTtl(b.ttl ?? "1h");
+    if (!ttl) throw new HttpError('ttl must be like "30m", "2h" or "7d" (30 days at most).');
+    const via = caller.kind === "session" ? "session" : caller.via ?? caller.kind;
+    return json(await mintUser(env, caller, { kind: "job", sid: caller.sid, ttl, via, ...(caller.grant ? { grant: caller.grant } : {}), purpose }));
   }
 
   if (path === "/api/app/mail/signin-code" && m === "POST") {
@@ -261,14 +322,16 @@ async function handle(req, env, options) {
  * - oauth(env): { google?: { id, secret }, microsoft?: { id, secret } }, the app's own OAuth clients for connections
  *   (default: env GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET, MICROSOFT_CLIENT_ID/MICROSOFT_CLIENT_SECRET).
  * - db(env): the D1 database that keeps connections (default: env.DB).
+ * - users: sleeksky.json's sky.users, which calls need a person (docs/sky-users.md; default: the platform's defaults).
  */
 export function createSky(options = {}) {
   return class Sky extends WorkerEntrypoint {
     async fetch(req) {
       try {
-        return await handle(req, this.env, options);
+        const res = await handle(req, this.env, options);
+        return await renewIfDue(this.env, req, res);
       } catch (e) {
-        if (e instanceof HttpError) return json({ error: e.message }, e.status);
+        if (e instanceof HttpError) return json({ error: e.message, ...(e.code ? { code: e.code } : {}), ...(e.action ? { action: e.action } : {}) }, e.status);
         if (e instanceof ConnError) return json({ error: e.message, ...(e.action ? { action: e.action } : {}) }, e.status);
         console.error(`[sky] ${req.method} ${req.url}: ${e?.stack || e}`);
         return json({ error: "Something went wrong. Please try again." }, 500);
@@ -278,6 +341,27 @@ export function createSky(options = {}) {
 }
 
 export const Sky = createSky();
+
+/** A session past half its life gets a fresh token back in x-sky-session, as on the platform. */
+async function renewIfDue(env, req, res) {
+  const raw = req.headers.get(TOKEN_HEADER);
+  if (!raw || !res.ok) return res;
+  const c = await readUserToken(raw, (await signingKey(userSecret(env))).publicKey);
+  if (!c || !needsRenewal(c)) return res;
+  const fresh = await mintUser(env, c, { kind: "session", sid: c.sid, ttl: SESSION_TTL });
+  const out = new Response(res.body, res);
+  out.headers.set(SESSION_HEADER, fresh.token);
+  return out;
+}
+
+/** The app's response, with the session cookie the platform renewed while making it. */
+function withRenewal(req, res) {
+  const fresh = renewals.get(req);
+  if (!fresh || !(res instanceof Response)) return res;
+  const out = new Response(res.body, res);
+  out.headers.append("set-cookie", sessionCookie(fresh, { secure: new URL(req.url).protocol === "https:" }));
+  return out;
+}
 
 // ---------------------------------------------------------------- withSky: sign-in page and schedules
 
@@ -402,7 +486,7 @@ const everyMinutes = (every) => {
 export function withSky(app, { schedules = [], secrets = [], name, mcp } = {}) {
   const wrapped = {
     async fetch(req, env, ctx) {
-      if (env.APP_ID) return app.fetch(req, env, ctx);
+      if (env.APP_ID) return withRenewal(req, await app.fetch(req, env, ctx));
       const url = new URL(req.url);
       // MCP, as the platform does it (mcp-standin.js). x-sky-* headers only ever come from here.
       if ([...req.headers.keys()].some((h) => h.startsWith("x-sky-"))) {
@@ -415,7 +499,7 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp } = {}) {
         if (r) {
           env = await withSecrets(env, secrets, isLocal(url));
           if (!env.CONSOLE_URL) env = { ...env, CONSOLE_URL: url.origin + CONSOLE };
-          return app.fetch(r.req, { ...env, [MCP_STANDIN]: true }, ctx);
+          return withRenewal(r.req, await app.fetch(r.req, { ...env, [MCP_STANDIN]: true }, ctx));
         }
       }
       if (url.pathname === "/_sky" || url.pathname.startsWith("/_sky/")) {
@@ -431,7 +515,7 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp } = {}) {
       }
       env = await withSecrets(env, secrets, isLocal(url));
       if (!env.CONSOLE_URL) env = { ...env, CONSOLE_URL: url.origin + CONSOLE };
-      return app.fetch(req, env, ctx);
+      return withRenewal(req, await app.fetch(req, env, ctx));
     },
     async scheduled(controller, env, ctx) {
       if (!env.APP_ID) {

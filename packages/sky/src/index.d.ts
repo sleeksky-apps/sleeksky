@@ -14,7 +14,30 @@ export interface SkyInfo {
   managed?: string[];
   /** The release this instance runs and what an update would bring; absent on platforms that don't say yet. */
   release?: SkyRelease;
+  /** Each SKY interface's mode and the token kinds it takes (docs/sky-users.md). */
+  users?: Record<string, { mode: "none" | "optional" | "required"; tokens: SkyTokenKind[] }>;
+  /** The public key (Ed25519, raw, base64url) that checks user tokens. */
+  user_token_key?: string;
 }
+
+export type SkyTokenKind = "session" | "mcp" | "job";
+/** Who a request is for: its session cookie, or the user token on an MCP call or a job. */
+export interface SkyUser {
+  userId: number; email: string; name: string;
+  /** owner: a member of the app's account; staff: SleekSky support; member: anyone else the app lets in. */
+  role: "owner" | "staff" | "member";
+  /** One of the people of the app's package (its developers). */
+  dev: boolean;
+  kind: SkyTokenKind;
+  /** What started an mcp or job token: "mcp:<client>", "agent:<app>" or "session". */
+  via: string | null;
+  /** A job token's label. */
+  purpose: string | null;
+  grant: string | null;
+  expiresAt: number;
+}
+/** A request (its session cookie or MCP token) or a token string: the person a SKY call is made as. */
+export type SkyAs = Request | string | null | undefined;
 
 export interface SkyRelease {
   /** The version this instance runs (null while it's first being set up). */
@@ -41,15 +64,30 @@ export interface SkyWho {
   owner: boolean;
   /** Platform staff, signing in for support. */
   staff: boolean;
+  /** The person's session: keep it as the sign-in cookie (skySignIn does). */
+  session?: { value: string; expires_at: number };
 }
 
 export class SkyError extends Error {
   status: number;
   data: Record<string, unknown>;
+  /** user_required, user_expired, user_invalid, user_forbidden, or another of the platform's codes. */
+  code: string | null;
+  action: { signin?: boolean; reconnect?: boolean; [k: string]: unknown } | null;
   constructor(message: string, status?: number, data?: Record<string, unknown>);
 }
 
-export function sky<T = any>(env: SkyEnv, path: string, init?: { method?: string; body?: unknown; timeout?: number }): Promise<T>;
+export function sky<T = any>(env: SkyEnv, path: string, init?: { method?: string; body?: unknown; timeout?: number; as?: SkyAs }): Promise<T>;
+export function skyFetch(env: SkyEnv, url: string, init?: RequestInit, opts?: { as?: SkyAs }): Promise<Response>;
+export function skyUser(env: SkyEnv, req: Request): Promise<SkyUser | null>;
+export function skySignIn(env: SkyEnv, req: Request): Promise<{ who: SkyWho; setCookie: string; state: string | null }>;
+export function skySignOut(env: SkyEnv, req: Request): Promise<string>;
+export function jobToken(env: SkyEnv, as: SkyAs, opts: { purpose: string; ttl?: string | number }): Promise<{ token: string; expires_at: number }>;
+export function renewedSessionCookie(req: Request): string | null;
+export function sessionCookie(value: string | null, opts?: { secure?: boolean }): string;
+export function tokenOf(req: Request): string | null;
+export const SESSION_COOKIE: "__sky_session";
+export const TOKEN_HEADER: "x-sky-user-token";
 export function skyInfo(env: SkyEnv): Promise<SkyInfo | null>;
 export function skyHas(env: SkyEnv, service: string): Promise<boolean>;
 export function skyManages(env: SkyEnv, what: "domains" | "edge_cache" | "billing" | (string & {})): Promise<boolean>;

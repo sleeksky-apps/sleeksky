@@ -4,6 +4,8 @@
 // on its own, SKY is the app's own `Sky` entrypoint from "@sleeksky/sky/standalone", which answers the same calls with
 // the app's own keys. Either way the app calls env.SKY the same way, and this client works with both.
 
+import { SESSION_HEADER, TOKEN_HEADER, readUserToken, renewals, sessionCookie, tokenOf } from "./users.js";
+
 const ORIGIN = "https://sky";
 
 /** A failed call to the platform: `status` is the HTTP status, `data` the JSON body (with the platform's `error`). */
@@ -13,7 +15,24 @@ export class SkyError extends Error {
     this.name = "SkyError";
     this.status = status;
     this.data = data;
+    /** user_required, user_expired, user_invalid, user_forbidden (docs/sky-users.md), or another of the platform's codes. */
+    this.code = data?.code ?? null;
+    /** What to do about it, e.g. { signin: true } or { reconnect: true }. */
+    this.action = data?.action ?? null;
   }
+}
+
+/** The token to send for `as`: a request (its session cookie or MCP token), a token string, or nothing (as the app). */
+function asToken(as) {
+  if (!as) return null;
+  if (typeof as === "string") return as;
+  return tokenOf(as);
+}
+
+/** Note a renewed session for this request, so withSky writes it back as the cookie. */
+function noteRenewal(as, res) {
+  const fresh = res.headers.get(SESSION_HEADER);
+  if (fresh && as && typeof as === "object") renewals.set(as, fresh);
 }
 
 /**
@@ -21,23 +40,96 @@ export class SkyError extends Error {
  * without a body and POST with one, unless given. Resolves to the JSON answer; throws SkyError with the platform's
  * message (status 503 when it can't be reached).
  */
-export async function sky(env, path, { method, body, timeout = 8_000 } = {}) {
+export async function sky(env, path, { method, body, timeout = 8_000, as } = {}) {
   if (!env?.SKY) throw new SkyError("This app has no SKY binding. Running on its own, bind SKY to the Sky entrypoint from @sleeksky/sky/standalone.", 503);
+  const token = asToken(as);
+  const headers = body === undefined ? {} : { "content-type": "application/json" };
+  if (token) headers[TOKEN_HEADER] = token;
   let res;
   try {
     res = await env.SKY.fetch(ORIGIN + path, {
       method: method || (body === undefined ? "GET" : "POST"),
-      headers: body === undefined ? {} : { "content-type": "application/json" },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeout),
     });
   } catch {
     throw new SkyError("Couldn't reach the platform right now. Please try again in a minute.", 503);
   }
+  noteRenewal(as, res);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new SkyError(String(data.error || `The platform answered ${res.status}.`), res.status, data);
   return data;
 }
+
+/**
+ * A platform service at its own URL (https://openrouter.ai/api/v1/…), over SKY, optionally as a person:
+ * skyFetch(env, url, init, { as: req }). Returns the service's Response as it is.
+ */
+export async function skyFetch(env, url, init = {}, { as } = {}) {
+  if (!env?.SKY) throw new SkyError("This app has no SKY binding.", 503);
+  const headers = new Headers(init.headers);
+  const token = asToken(as);
+  if (token) headers.set(TOKEN_HEADER, token);
+  const res = await env.SKY.fetch(url, { ...init, headers });
+  noteRenewal(as, res);
+  return res;
+}
+
+// ---------------------------------------------------------------- people (docs/sky-users.md)
+
+/**
+ * The person signed in on this request (their session cookie), or the person an MCP call is for: { email, name, role,
+ * dev, kind, via, purpose } or null. Checked locally with the platform's public key (from init): no call per request.
+ * A session that was signed out or removed stays valid here until it expires; the platform refuses it on SKY calls.
+ */
+export async function skyUser(env, req) {
+  const token = tokenOf(req);
+  if (!token) return null;
+  const key = (await skyInfo(env))?.user_token_key;
+  const c = key ? await readUserToken(token, key) : null;
+  if (!c) return null;
+  const app = (await skyInfo(env))?.app?.id;
+  if (app && c.aud !== app) return null;
+  return { userId: Number(c.sub), email: c.email, name: c.name || "", role: c.role, dev: !!c.dev, kind: c.kind, via: c.via ?? null, purpose: c.purpose ?? null, grant: c.grant ?? null, expiresAt: c.exp * 1000 };
+}
+
+/**
+ * The sign-in callback (the page the platform's /auth sends people back to with ?code=): swaps the code for who signed
+ * in and their session. Returns { who, setCookie, state }: answer with a redirect carrying setCookie.
+ *   const { setCookie } = await skySignIn(env, req);
+ *   return new Response(null, { status: 303, headers: { location: "/", "set-cookie": setCookie } });
+ */
+export async function skySignIn(env, req) {
+  const url = new URL(req.url);
+  const code = url.searchParams.get("code");
+  if (!code) throw new SkyError("The sign-in link has no code. Sign in again.", 400);
+  const who = await sky(env, "/auth/token", { body: { code, redirect: url.origin + url.pathname } });
+  const setCookie = sessionCookie(who.session?.value ?? null, { secure: url.protocol === "https:" });
+  return { who, setCookie, state: url.searchParams.get("state") };
+}
+
+/** Sign out: ends the session on the platform. Returns the Set-Cookie that clears the cookie. */
+export async function skySignOut(env, req) {
+  if (tokenOf(req)) await sky(env, "/auth/signout", { method: "POST", as: req }).catch(() => null);
+  return sessionCookie(null, { secure: new URL(req.url).protocol === "https:" });
+}
+
+/**
+ * A job token for work that runs after this request, as the same person: jobToken(env, req, { purpose, ttl: "2h" }).
+ * `as` is a request, or another job token (a job's follow-up work). Resolves to { token, expires_at }.
+ */
+export function jobToken(env, as, { purpose, ttl } = {}) {
+  return sky(env, "/api/app/jobs/token", { body: { purpose, ttl }, as });
+}
+
+/** The Set-Cookie for a session the platform renewed while handling this request (withSky adds it for you), or null. */
+export function renewedSessionCookie(req) {
+  const fresh = renewals.get(req);
+  return fresh ? sessionCookie(fresh, { secure: new URL(req.url).protocol === "https:" }) : null;
+}
+
+export { SESSION_COOKIE, TOKEN_HEADER, sessionCookie, tokenOf } from "./users.js";
 
 let info = null; // { at, ttl, data }
 let asking = null;

@@ -20,6 +20,8 @@ export interface SkyOptions {
   }) => Promise<void>;
   /** The app's name in init and emails (default: env.APP_NAME). */
   name?: string;
+  /** sleeksky.json's sky.users: which calls need a person, and which tokens they take (docs/sky-users.md). */
+  users?: Record<string, { mode?: "none" | "optional" | "required"; tokens?: ("session" | "mcp" | "job")[] }>;
   /** The app's analytics_engine binding names, for analytics/sql (or SKY_DATASETS: {"BINDING":"dataset"}). */
   analytics?: string[];
   /** { BINDING: "dataset" } for analytics/sql (SKY_DATASETS, when set, wins). */

@@ -9,6 +9,7 @@
 // expires (an hour; the refresh token 30 days). Changing SKY_SECRET ends every connection.
 
 import { MCP_STANDIN, sign, verify } from "./tokens.js";
+import { MCP_TTL, TOKEN_HEADER, signUserToken } from "./users.js";
 
 const MCP_PATH = /^\/_mcp(?:\/([a-z0-9-]{1,64}))?\/?$/;
 const ACCESS_TTL = 3600, REFRESH_TTL = 30 * 86400;
@@ -64,7 +65,7 @@ export async function mcpStandin(req, env, url, { mcp, secret, name, consolePath
   if (!isOauth && !guarded) return null;
   if (!secret) return json({ error: "MCP isn't set up here: set the SKY_SECRET secret (or DEV_SIGNIN=1 locally)." }, 503);
   if (req.method === "OPTIONS") return isOauth ? new Response(null, { status: 204, headers: CORS }) : null;
-  if (guarded) return guard(req, url, mcp, secret);
+  if (guarded) return guard(req, env, url, mcp, secret);
 
   if (p.startsWith("/.well-known/oauth-protected-resource")) {
     const resource = mcpResource(origin, origin + (p.slice("/.well-known/oauth-protected-resource".length) || "/_mcp"));
@@ -171,7 +172,7 @@ export async function mcpStandin(req, env, url, { mcp, secret, name, consolePath
 }
 
 /** A call to /_mcp or the API prefix: check the token, then pass it on with the platform's headers. */
-async function guard(req, url, mcp, secret) {
+async function guard(req, env, url, mcp, secret) {
   const origin = url.origin;
   const m = MCP_PATH.exec(url.pathname);
   const fits = (aud) => (m ? aud === `${origin}/_mcp${m[1] ? "/" + m[1] : ""}` : typeof aud === "string" && (aud === `${origin}/_mcp` || (aud.startsWith(`${origin}/_mcp/`) && MCP_PATH.test(aud.slice(origin.length)))));
@@ -187,6 +188,12 @@ async function guard(req, url, mcp, secret) {
   const fwd = new Request(req);
   for (const h of [...fwd.headers.keys()]) if (h.startsWith("x-sky-")) fwd.headers.delete(h);
   fwd.headers.delete("authorization");
+  // The same call as a user token (docs/sky-users.md), signed like the stand-in's sessions (standalone.js).
+  const iat = Math.floor(Date.now() / 1000);
+  fwd.headers.set(TOKEN_HEADER, await signUserToken({
+    iss: "sky", aud: env?.SKY_APP_ID || "local", sub: "0", email: t.email, name: t.name || "", role: t.role === "user" || !t.role ? "member" : t.role,
+    dev: t.role === "owner", sid: t.grant, kind: "mcp", via: `mcp:${t.clientName}`, grant: t.grant, iat, exp: iat + MCP_TTL,
+  }, `${secret}:user-token`));
   fwd.headers.set("x-sky-user-id", "0");
   fwd.headers.set("x-sky-user-email", t.email);
   fwd.headers.set("x-sky-user-name", encodeURIComponent(t.name || ""));

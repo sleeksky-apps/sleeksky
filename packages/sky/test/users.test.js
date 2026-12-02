@@ -1,0 +1,113 @@
+import { test, before } from "node:test";
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import { forgetSkyInfo, jobToken, renewedSessionCookie, sky, skySignIn, skySignOut, skyUser, SkyError } from "../src/index.js";
+import { interfaceOf, parseTtl, readUserToken, signUserToken, signingKey, userSettings, modeRefusal, sessionCookie, tokenOf } from "../src/users.js";
+import { sign } from "../src/tokens.js";
+
+register("./stubs/hooks.mjs", import.meta.url);
+let createSky;
+before(async () => ({ createSky } = await import("../src/standalone.js")));
+
+const O = "http://localhost:8787";
+const env0 = { SKY_SECRET: "x".repeat(40) };
+function world(options = {}) {
+  const Sky = createSky(options);
+  const s = new Sky({}, env0);
+  return { ...env0, SKY: { fetch: (u, init) => s.fetch(new Request(u, init)) } };
+}
+async function signIn(env) {
+  const redirect = `${O}/auth/callback`;
+  const code = await sign(env0.SKY_SECRET, { kind: "auth", email: "ana@example.com", name: "Ana", owner: false, redirect }, 120);
+  return skySignIn(env, new Request(`${redirect}?code=${encodeURIComponent(code)}&state=s1`));
+}
+const withCookie = (setCookie) => new Request(`${O}/`, { headers: { cookie: setCookie.split(";")[0] } });
+
+test("users core: tokens, ttl, interfaces, modes", async () => {
+  const { publicKey } = await signingKey("k");
+  const iat = Math.floor(Date.now() / 1000);
+  const t = await signUserToken({ iss: "sky", aud: "local", sub: "1", email: "a@b.c", name: "A", role: "member", dev: false, sid: "s", kind: "job", iat, exp: iat + 60 }, "k");
+  assert.equal((await readUserToken(t, publicKey)).kind, "job");
+  assert.equal(await readUserToken(t, (await signingKey("other")).publicKey), null);
+  assert.equal(parseTtl("2h"), 7200);
+  assert.equal(interfaceOf("sky", "POST", "/api/app/jobs/token"), "jobs.token");
+  assert.equal(modeRefusal(userSettings()["jobs.token"], null).code, "user_required");
+  assert.equal(modeRefusal(userSettings({ "mail.send": { mode: "required" } })["mail.send"], null).code, "user_required");
+  assert.equal(tokenOf(new Request(O, { headers: { cookie: `a=1; ${sessionCookie("tok").split(";")[0]}` } })), "tok");
+  assert.match(sessionCookie(null), /Max-Age=0/);
+});
+
+test("stand-in: sign in, who's signed in, job tokens, sign out", async () => {
+  forgetSkyInfo();
+  const env = world();
+  const { who, setCookie, state } = await signIn(env);
+  assert.equal(who.email, "ana@example.com");
+  assert.equal(state, "s1");
+  assert.match(setCookie, /^__sky_session=.+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=/);
+
+  const req = withCookie(setCookie);
+  const me = await skyUser(env, req);
+  assert.equal(me.email, "ana@example.com");
+  assert.equal(me.kind, "session");
+  assert.equal(me.role, "member");
+  assert.equal(await skyUser(env, new Request(O)), null, "no cookie, nobody");
+
+  // jobs need a person; a job token can make another
+  await assert.rejects(jobToken(env, null, { purpose: "x" }), (e) => e instanceof SkyError && e.code === "user_required");
+  await assert.rejects(jobToken(env, req, {}), /purpose is required/);
+  const job = await jobToken(env, req, { purpose: "build g_1", ttl: "2h" });
+  const jobMe = await skyUser(env, new Request(O, { headers: { "x-sky-user-token": job.token } }));
+  assert.equal(jobMe.kind, "job");
+  assert.equal(jobMe.purpose, "build g_1");
+  assert.equal(jobMe.via, "session");
+  assert.ok(Math.abs(job.expires_at - (Date.now() + 7200_000)) < 5000);
+  const child = await jobToken(env, job.token, { purpose: "follow-up" });
+  assert.ok(child.token);
+
+  // sign-out takes a session only
+  await assert.rejects(sky(env, "/auth/signout", { method: "POST", as: job.token }), (e) => e.code === "user_forbidden");
+  assert.match(await skySignOut(env, req), /Max-Age=0/);
+});
+
+test("stand-in: bad tokens are refused, never treated as the app", async () => {
+  forgetSkyInfo();
+  const env = world();
+  await assert.rejects(sky(env, "/api/app/init", { as: "nope" }), (e) => e.code === "user_invalid" && e.action?.signin);
+  const { setCookie } = await signIn(env);
+  const other = world();
+  other.SKY_SECRET = env.SKY_SECRET;
+  // a token from another key
+  const iat = Math.floor(Date.now() / 1000);
+  const forged = await signUserToken({ iss: "sky", aud: "local", sub: "1", email: "a@b.c", name: "", role: "owner", dev: true, sid: "s", kind: "session", iat, exp: iat + 60 }, "someone-else");
+  await assert.rejects(sky(env, "/api/app/init", { as: forged }), (e) => e.code === "user_invalid");
+  // expired
+  const old = await signUserToken({ iss: "sky", aud: "local", sub: "1", email: "a@b.c", name: "", role: "member", dev: false, sid: "s", kind: "session", iat: iat - 100, exp: iat - 1 }, `${env0.SKY_SECRET}:user-token`);
+  await assert.rejects(sky(env, "/api/app/init", { as: old }), (e) => e.code === "user_expired");
+  assert.ok(await sky(env, "/api/app/init", { as: withCookie(setCookie) }));
+});
+
+test("stand-in: the manifest's sky.users raises modes; init reports them", async () => {
+  forgetSkyInfo();
+  const env = world({ users: { "cache.invalidate": { mode: "required" } } });
+  await assert.rejects(sky(env, "/api/app/cache/invalidate", { method: "POST" }), (e) => e.status === 401 && e.code === "user_required");
+  const { setCookie } = await signIn(env);
+  assert.deepEqual(await sky(env, "/api/app/cache/invalidate", { method: "POST", as: withCookie(setCookie) }), { ok: true });
+  const init = await sky(env, "/api/app/init");
+  assert.equal(init.users["cache.invalidate"].mode, "required");
+  assert.equal(init.users["mail.send"].mode, "optional");
+  assert.equal(init.user_token_key, (await signingKey(`${env0.SKY_SECRET}:user-token`)).publicKey);
+});
+
+test("a session past half its life is renewed, and the renewal is kept for the cookie", async () => {
+  forgetSkyInfo();
+  const env = world();
+  const iat = Math.floor(Date.now() / 1000) - 20 * 86400;
+  const aging = await signUserToken({ iss: "sky", aud: "local", sub: "0", email: "a@b.c", name: "", role: "member", dev: false, sid: "local", kind: "session", iat, exp: iat + 30 * 86400 }, `${env0.SKY_SECRET}:user-token`);
+  const req = new Request(`${O}/`, { headers: { cookie: `__sky_session=${aging}` } });
+  await sky(env, "/api/app/init", { as: req });
+  const renewed = renewedSessionCookie(req);
+  assert.match(renewed, /^__sky_session=/);
+  const fresh = decodeURIComponent(renewed.split(";")[0].split("=")[1]);
+  const c = await readUserToken(fresh, (await signingKey(`${env0.SKY_SECRET}:user-token`)).publicKey);
+  assert.ok(c.exp > iat + 30 * 86400, "a later expiry");
+});

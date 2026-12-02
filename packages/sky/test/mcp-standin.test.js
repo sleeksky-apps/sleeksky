@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mcpStandin } from "../src/mcp-standin.js";
 import { sign } from "../src/tokens.js";
 import { mcpIdentity } from "../src/index.js";
+import { readUserToken, signingKey } from "../src/users.js";
 
 const O = "http://localhost:8787", SECRET = "s".repeat(40);
 const opts = { mcp: { consent: ["see your tasks"], api: "/v1" }, secret: SECRET, name: "Tasks", consolePath: "/_sky/console" };
@@ -61,6 +62,10 @@ test("the whole connect flow, then calls carry the platform's headers", async ()
   assert.equal(who.role, "owner");
   assert.equal(who.client, "Inspector");
   assert.equal(mcpIdentity(r.req, {}), null); // not vouched for: no APP_ID, no stand-in mark
+  // the same call as a user token (docs/sky-users.md)
+  const ut = await readUserToken(r.req.headers.get("x-sky-user-token"), (await signingKey(`${SECRET}:user-token`)).publicKey);
+  assert.equal(ut.kind, "mcp");
+  assert.equal(ut.via, "mcp:Inspector");
 
   // the API prefix takes it; another key doesn't; refresh works
   assert.ok((await call("/v1/bootstrap", { headers: { authorization: `Bearer ${t.access_token}` } })).req);

@@ -31,6 +31,36 @@ export default withSky(app, { schedules: manifest.schedules, name: manifest.name
 "triggers": { "crons": ["*/15 * * * *"] }
 ```
 
+## People: sign-in, and calls made as a person
+
+A SKY call can be made **as a person** (the platform's docs/sky-users.md): the platform then knows who it's for, logs
+it to them, and checks what they may do. The person comes as a signed user token, one of three kinds:
+
+- **session**: from sign-in. `skySignIn` swaps the code and gives you the cookie; the cookie *is* the session.
+- **mcp**: on every MCP call the platform forwards to you (`x-sky-user-token`).
+- **job**: made from either (or from another job token) for work that runs after the request.
+
+```js
+import { skySignIn, skySignOut, skyUser, sky, jobToken } from "@sleeksky/sky";
+
+// GET /auth/callback?code=…: the platform's /auth sends people back here
+const { setCookie } = await skySignIn(env, req);
+return new Response(null, { status: 303, headers: { location: "/", "set-cookie": setCookie } });
+
+const me = await skyUser(env, req);          // { email, name, role, dev, kind, … } or null: checked locally, no call
+await sky(env, "/api/app/mail/send", { body, as: req });           // as the person on this request
+const job = await jobToken(env, req, { purpose: "build g_1", ttl: "2h" });
+ctx.waitUntil(build(env, job.token));          // later: sky(env, path, { as: job.token }), skyFetch(env, url, init, { as })
+
+const clear = await skySignOut(env, req);      // ends the session; Set-Cookie that clears the cookie
+```
+
+Each interface has a mode, `none`, `optional` or `required`; `sky.users` in `sleeksky.json` can raise it, e.g.
+`"sky": { "users": { "services.openrouter": { "mode": "required" } } }`. A call refused for its person throws a
+`SkyError` with `code` (`user_required`, `user_expired`, `user_invalid`, `user_forbidden`) and `action`. A bad token
+is never treated as a call from the app. Sessions renew themselves: `withSky` writes the renewed cookie on the
+response (or use `renewedSessionCookie(req)`).
+
 ## Connections (Gmail, Google Calendar, Microsoft 365)
 
 With `connections` in `sleeksky.json`, people connect their Google or Microsoft account and the app gets access
@@ -72,7 +102,8 @@ platform's part when the app runs on its own (see **MCP** below). See the platfo
 |---|---|
 | `GET https://sky/api/app/init` | `app` from `APP_NAME` (id `local`, or `SKY_APP_ID`); `services` = those with keys; `allowance: null`; `storage: "ok"`; `managed: []`; `mail` = `MAIL_FROM` and `*@MAIL_CONVERSATION_DOMAIN` (or `null`); `ttl: 30`, so a newly saved key shows up soon (`forgetSkyInfo()` for at once) |
 | `https://openrouter.ai/api/v1/…`, `https://api.dataforseo.com/v3/…` | The same endpoints the platform offers, with your keys; no key → `503`. Chat completions report their usage, as on the platform |
-| `POST https://sky/auth/token` | Swaps a code from the sign-in page below |
+| `POST https://sky/auth/token` | Swaps a code from the sign-in page below; the answer carries a `session` |
+| `POST https://sky/auth/signout`, `POST https://sky/api/app/jobs/token` | As on the platform. User tokens are signed with a key derived from `SKY_SECRET` (the development secret with `DEV_SIGNIN=1`), and modes come from `createSky({ users: manifest.sky?.users })`. Nothing is stored, so a signed-out session stays valid until it expires |
 | `POST https://sky/api/app/mail/send` | Transactional mail: the platform's checks, then `mail` (Resend by default) from `MAIL_FROM` |
 | `POST https://sky/api/app/mail/conversation/send` | Conversational mail: the platform's checks (`from` required, no `replyTo`, `inReplyTo`/`references` as Message-IDs), then `mail` from `<from>@MAIL_CONVERSATION_DOMAIN` (else `MAIL_FROM`, and replies can't come back), with the threading headers |
 | `POST https://sky/api/app/mail/signin-code` | Sends with `mail` (Resend by default) |
@@ -88,8 +119,8 @@ you in straight away as an owner.
 
 **MCP.** Pass the manifest's `mcp` to `withSky` (`withSky(app, { …, mcp: manifest.mcp })`) and it plays the
 platform's MCP OAuth too: discovery (`/.well-known/oauth-*`), `/_sky/oauth/*` (register, authorize, consent, token)
-and the token check on `/_mcp` and `mcp.api`, with the same `x-sky-user-*` headers, so `mcpIdentity` works
-unchanged. Connecting signs in through the page above (straight in with `DEV_SIGNIN=1` locally). Nothing is stored:
+and the token check on `/_mcp` and `mcp.api`, with the same `x-sky-user-token` (and older `x-sky-user-*`) headers, so
+`skyUser` and `mcpIdentity` work unchanged. Connecting signs in through the page above (straight in with `DEV_SIGNIN=1` locally). Nothing is stored:
 it's all signed with `SKY_SECRET`, so revoking does nothing (tokens run out: an hour, 30 days for refresh) and changing
 `SKY_SECRET` ends every connection. `x-sky-*` headers sent from outside are always dropped. With static assets, add
 `/_mcp`, `/_mcp/*`, `/.well-known/*` and `/_sky/*` to `run_worker_first` in your local `wrangler.jsonc`. Try it with
