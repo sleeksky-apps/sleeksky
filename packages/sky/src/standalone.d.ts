@@ -32,6 +32,17 @@ export interface SkyOptions {
   oauth?: (env: any) => SkyOAuth | Promise<SkyOAuth>;
   /** The D1 database that keeps connections, in a sky_connections table (default: env.DB). */
   db?: (env: any) => any;
+  /**
+   * An agent app's (mcp_client) apps here, for /api/app/agent/* (default: env SKY_AGENT_APPS, the same list as JSON).
+   * url is the app's own address (its withSky serves <url>/_mcp); secret is its SKY_SECRET, needed unless both run
+   * with development sign-in.
+   */
+  agentApps?: (env: any) => AgentAppSpec[] | Promise<AgentAppSpec[]>;
+}
+
+export interface AgentAppSpec {
+  id: string; name?: string; url: string; product?: string; color?: string; icon?: string;
+  role?: "owner" | "staff" | "member"; secret?: string;
 }
 
 export interface SkyOAuth {

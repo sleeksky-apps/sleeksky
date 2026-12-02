@@ -128,6 +128,59 @@ function appMessage(b) {
   return { to, subject, text, html, fromName: line(b.fromName, 80) };
 }
 
+// ---------------------------------------------------------------- agent apps (docs/mcp-client.md)
+
+/**
+ * The apps an agent app may use here. On the platform they're the person's "Your apps"; running on its own the
+ * stand-in can't know them, so they're named: createSky({ agentApps(env) }) or SKY_AGENT_APPS, a JSON list of
+ * { id, name, url, product?, color?, icon?, role?, secret? }. url is the app's own address (its MCP server is
+ * <url>/_mcp, served by its withSky); secret is its SKY_SECRET, needed unless both run with development sign-in.
+ */
+async function agentApps(env, options) {
+  let list = options.agentApps ? await options.agentApps(env) : env.SKY_AGENT_APPS;
+  if (typeof list === "string") { try { list = JSON.parse(list); } catch { throw new HttpError("SKY_AGENT_APPS isn't valid JSON.", 500); } }
+  return (Array.isArray(list) ? list : []).filter((a) => a && a.id && a.url).map((a) => ({ ...a, id: String(a.id), url: String(a.url).replace(/\/+$/, "") }));
+}
+
+async function agentApi(req, env, options, path, caller) {
+  if (!caller) throw new HttpError("Agent calls are made as a person.", 401, "user_required", { signin: true });
+  const apps = await agentApps(env, options);
+  if (path === "/api/app/agent/apps" && req.method === "GET") {
+    return json({
+      user: { email: caller.email, name: caller.name || null },
+      apps: apps.map((a) => ({ id: a.id, name: a.name || a.id, product: a.product ?? null, color: a.color ?? null, icon: a.icon ?? null, url: a.url, account: null, role: a.role || "owner", mcp: true })),
+      accounts: [],
+    });
+  }
+  const m = /^\/api\/app\/agent\/mcp\/([^/]+)(?:\/([a-z0-9-]{1,64}))?\/?$/.exec(path);
+  if (!m || !["GET", "POST", "DELETE"].includes(req.method)) throw new HttpError("Not found", 404);
+  const app = apps.find((a) => a.id === decodeURIComponent(m[1]));
+  if (!app) throw new HttpError("That app isn't one of yours.", 404);
+  // The app's stand-in (mcp-standin.js) takes an access token it signed; here we sign it with its secret, as the
+  // platform does with its own keys, for the same person, marked as this agent's call.
+  const origin = new URL(app.url).origin;
+  const secret = app.secret || secretOf(env, devSignin(env, app.url));
+  if (!secret) throw new HttpError(`Set "secret" for ${app.name || app.id} in SKY_AGENT_APPS (its SKY_SECRET).`, 500);
+  const agent = options.name || env.APP_NAME || "Agent app";
+  const resource = `${origin}/_mcp${m[2] ? "/" + m[2] : ""}`;
+  const access = await sign(secret, {
+    kind: "mcp-access", origin, client: "agent", clientName: agent, via: `agent:${agent}`, resource,
+    email: caller.email, name: caller.name || "", role: caller.role === "member" ? "user" : caller.role, grant: caller.sid,
+  }, 300);
+  const headers = new Headers({ authorization: `Bearer ${access}` });
+  for (const h of ["content-type", "accept", "mcp-protocol-version", "mcp-session-id", "last-event-id"]) { const v = req.headers.get(h); if (v) headers.set(h, v); }
+  let res;
+  try {
+    res = await fetch(resource, { method: req.method, headers, body: req.method === "POST" ? await req.arrayBuffer() : undefined });
+  } catch (e) {
+    throw new HttpError(`${app.name || app.id} isn't answering at ${app.url}. Is it running?`, 502);
+  }
+  // Unchanged: JSON or a stream, with its mcp-session-id.
+  const out = new Headers();
+  for (const h of ["content-type", "mcp-session-id", "cache-control"]) { const v = res.headers.get(h); if (v) out.set(h, v); }
+  return new Response(res.body, { status: res.status, headers: out });
+}
+
 // ---------------------------------------------------------------- the Sky entrypoint
 
 const SERVICES = {
@@ -297,6 +350,9 @@ async function handle(req, env, options) {
     return new Response(text, { headers: { "content-type": "application/json" } });
   }
 
+  // Agent apps (docs/mcp-client.md): the person's other apps, and their MCP servers called as them.
+  if (path.startsWith("/api/app/agent/")) return agentApi(req, env, options, path, caller);
+
   // Nothing to do off the platform: there's no edge cache, and no "Your apps" list to take the app off.
   if ((path === "/api/app/cache/invalidate" || path === "/api/app/signins/remove") && m === "POST") return json({ ok: true });
 
@@ -324,6 +380,8 @@ async function handle(req, env, options) {
  *   (default: env GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET, MICROSOFT_CLIENT_ID/MICROSOFT_CLIENT_SECRET).
  * - db(env): the D1 database that keeps connections (default: env.DB).
  * - users: sleeksky.json's sky.users, which calls need a person (docs/sky-users.md; default: the platform's defaults).
+ * - agentApps(env): for an agent app (mcp_client), the apps it may use here, [{ id, name, url, product?, color?,
+ *   icon?, role?, secret? }] (default: env SKY_AGENT_APPS, the same list as JSON). See agentApps above.
  */
 export function createSky(options = {}) {
   return class Sky extends WorkerEntrypoint {

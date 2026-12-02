@@ -192,7 +192,7 @@ async function guard(req, env, url, mcp, secret) {
   const iat = Math.floor(Date.now() / 1000);
   fwd.headers.set(TOKEN_HEADER, await signUserToken({
     iss: "sky", aud: env?.SKY_APP_ID || "local", sub: "0", email: t.email, name: t.name || "", role: t.role === "user" || !t.role ? "member" : t.role,
-    dev: t.role === "owner", sid: t.grant, kind: "mcp", via: `mcp:${t.clientName}`, grant: t.grant, iat, exp: iat + MCP_TTL,
+    dev: t.role === "owner", sid: t.grant, kind: "mcp", via: t.via || `mcp:${t.clientName}`, ...(t.via ? {} : { grant: t.grant }), iat, exp: iat + MCP_TTL,
   }, `${secret}:user-token`));
   fwd.headers.set("x-sky-user-id", "0");
   fwd.headers.set("x-sky-user-email", t.email);

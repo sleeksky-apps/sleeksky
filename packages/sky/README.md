@@ -124,6 +124,7 @@ platform's part when the app runs on its own (see **MCP** below). See the platfo
 | `POST https://sky/api/app/mail/signin-code` | Sends with `mail` (Resend by default) |
 | `POST https://sky/api/app/analytics/sql` | The platform's query rules, then the Analytics Engine SQL API (`FORMAT JSON`, as on the platform) |
 | `https://sky/api/app/connections…` | Connections with your own OAuth client: the start link is on your app (`/_sky/console/connect`, served by `withSky`), tokens are sealed (with `SKY_SECRET`, or a key it makes and keeps in the same D1) in a `sky_connections` table of `env.DB`. Register `<app>/_sky/console/connect/google/callback` (and `/microsoft/callback`) as redirect URIs |
+| `https://sky/api/app/agent/apps`, `…/agent/mcp/<app>[/<key>]` | For agent apps (`mcp_client`): the apps named in `SKY_AGENT_APPS` (or `createSky({ agentApps })`), each called at its own `<url>/_mcp` as the person, through that app's stand-in. See **Agent apps** below |
 | `cache/invalidate`, `signins/remove` | `200`, nothing to do |
 | `domains` | `501`: set up domains in your own Cloudflare account |
 
@@ -141,6 +142,19 @@ it's all signed with `SKY_SECRET`, so revoking does nothing (tokens run out: an 
 `/_mcp`, `/_mcp/*`, `/.well-known/*` and `/_sky/*` to `run_worker_first` in your local `wrangler.jsonc`. Try it with
 `npx @modelcontextprotocol/inspector` at `http://localhost:<port>/_mcp`.
 
+**Agent apps.** An app with `mcp_client` uses the person's other apps through `/api/app/agent/*` (the platform's
+docs/mcp-client.md). Running on its own there's no "Your apps" list, so name the apps it may use, each running with
+its own `withSky({ mcp })`:
+
+```bash
+SKY_AGENT_APPS=[{"id":"sleektasks","name":"SleekTasks","url":"http://localhost:9001","secret":"<its SKY_SECRET>"}]
+```
+
+`/agent/apps` lists them for the signed-in person; `/agent/mcp/<id>` calls `<url>/_mcp` as them, with an access token
+the stand-in signs with that app's secret (leave `secret` out when both run with `DEV_SIGNIN=1`). The app sees the
+person in `x-sky-user-token` with `via: agent:<agent app name>`, as on the platform, and its own rules still apply
+(e.g. whether the person is on its team).
+
 ## Settings (running on its own)
 
 | Name | |
@@ -154,6 +168,7 @@ it's all signed with `SKY_SECRET`, so revoking does nothing (tokens run out: an 
 | `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN`, `SKY_DATASETS` | Reading Analytics Engine; `SKY_DATASETS` maps binding to dataset (`{"PAGEVIEWS":"my_pageviews"}`). |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Your own OAuth clients for connections (on the platform, the platform's are used). Or pass `oauth` to `createSky`. |
 | `APP_NAME`, `APP_URL` | Shown in init and emails; the origin used when running schedules. |
+| `SKY_AGENT_APPS` | For an agent app (`mcp_client`): the apps it may use here, as JSON (see **Agent apps**). Or pass `agentApps` to `createSky`. |
 
 Keys and datasets kept somewhere else (the app's own settings table):
 
