@@ -25,8 +25,8 @@ Commands:
   shipped doesn't need `--allow-destructive` again. A release that needs `--allow-destructive` is published as
   breaking and also needs `--data-note`: the platform installs it with the app offline, runs each such migration file as
   one batch, and offers no rollback past it. The platform can edit your products' content (names, descriptions,
-  features, links, icon) on its new-app page; a release keeps those edits unless you pass `--content`, which makes
-  `sleeksky.json`'s content replace them once the release's manifest is approved. New products and variants always
+  features, links, icon) and set a variant's price on its new-app page; a release keeps those edits unless you pass
+  `--content`, which makes `sleeksky.json`'s content and prices replace them once the release's manifest is approved. New products and variants always
   start from `sleeksky.json`.
 - `sleeksky create <folder>`: start a new app (the same as `npm create @sleeksky/app <folder>`).
 - `sleeksky secret set --name <NAME>` (value on standard input), `sleeksky secret clear --name <NAME>`,
