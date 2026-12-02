@@ -137,5 +137,5 @@ export async function publish(args, { controller, token }) {
       manifest, assets: manifest.assets ? assets : null,
     },
   });
-  console.log(`${manifest.name} ${version} registered with ${controller}${body.message ? `. ${body.message}` : "."}`);
+  console.log(`${manifest.name} ${version}${args.beta ? "-beta" : ""} registered with ${controller}${body.message ? `. ${body.message}` : "."}`);
 }
