@@ -51,4 +51,8 @@ type Handler = { fetch(req: Request, env: any, ctx: ExecutionContext): Response 
 /** Wrap the app's default export: sign-in page, /_sky/* refused from outside, schedules from a cron, random secrets. No-op on the platform. */
 /** sleeksky.json's `mcp`: with it, withSky plays the platform's MCP OAuth for /_mcp (and mcp.api) off the platform. */
 export interface McpSpec { consent?: string[]; api?: string }
-export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string; mcp?: McpSpec }): ExportedHandler<any>;
+/**
+ * r2 and package: sleeksky.json's resources.r2 and id. Off the platform, each binding with a shared scope (account,
+ * package, user) is a local R2 bucket in wrangler.jsonc, which withSky wraps with the platform's rules.
+ */
+export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string; mcp?: McpSpec; r2?: { binding: string; scope?: string; access?: string }[]; package?: string }): ExportedHandler<any>;

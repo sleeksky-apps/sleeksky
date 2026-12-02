@@ -3,13 +3,22 @@
 // On the platform an app's R2 binding (for example env.SITE) may be a service binding to shared storage. Its results
 // come back as plain objects: key, size, etag, httpEtag, uploaded, httpMetadata, customMetadata, body (a stream), but
 // no methods. files() adds back what R2 objects have (text, json, arrayBuffer, blob, bodyUsed, writeHttpMetadata).
-// Given a real R2Bucket (dedicated storage, or the app running on its own), it returns it unchanged.
+// Given a real R2Bucket (the app running on its own), it returns it unchanged.
+//
+// Shared folders (resources.r2 with scope account, package or user; the platform's docs/shared-files.md): every call
+// takes `as` in its options, the person it's made as: a request (its session cookie or MCP token) or a user token.
+// Writes always need one; reads of a user folder too. A refusal throws a SkyError with code user_required,
+// user_forbidden, user_invalid or user_expired.
+
+import { SkyError } from "./index.js";
+import { tokenOf } from "./users.js";
 
 /** A real R2 bucket. A service stub answers to any property name, so its methods can't be used to tell them apart. */
 export function isR2Bucket(binding) { return binding?.constructor?.name === "R2Bucket"; }
 
 function withMethods(o) {
   if (!o || typeof o !== "object") return o;
+  if (typeof o.text === "function") return o; // already an R2 object (a local bucket behind withSky's wrapping)
   let used = false;
   const read = () => { if (used) throw new TypeError("This object's body was already read."); used = true; return new Response(o.body ?? null); };
   Object.defineProperty(o, "bodyUsed", { get: () => used, configurable: true });
@@ -31,17 +40,33 @@ function withMethods(o) {
   });
 }
 
+/** `as` as a token: a request's session cookie or MCP token, or the token itself. Other options pass unchanged. */
+function opts(options) {
+  if (!options || options.as === undefined) return options;
+  const as = typeof options.as === "string" ? options.as : tokenOf(options.as);
+  return { ...options, as: as ?? undefined };
+}
+
+/** A refusal about the person (its code leads the message, as sky-storage sends it) as a SkyError with that code. */
+async function call(fn) {
+  try { return await fn(); } catch (e) {
+    const m = /^(?:Error: )?(user_required|user_forbidden|user_invalid|user_expired): (.*)$/s.exec(String(e?.message ?? ""));
+    if (m) throw new SkyError(m[2], m[1] === "user_forbidden" ? 403 : 401, { error: m[2], code: m[1], ...(m[1] === "user_forbidden" ? {} : { action: { signin: true } }) });
+    throw e;
+  }
+}
+
 /** Wrap an app's R2 binding so it behaves like an R2Bucket whether it's shared or the app's own. */
 export function files(binding) {
   if (!binding) throw new TypeError("files() needs an R2 binding, such as env.SITE.");
   if (isR2Bucket(binding)) return binding;
   return {
-    head: async (key) => withMethods(await binding.head(key)),
-    get: async (key, options) => withMethods(await binding.get(key, options)),
+    head: (key, options) => call(async () => withMethods(await binding.head(key, opts(options)))),
+    get: (key, options) => call(async () => withMethods(await binding.get(key, opts(options)))),
     getMany: async (keys) => (await binding.getMany(keys)).map(withMethods),
-    put: async (key, value, options) => withMethods(await binding.put(key, value, options)),
+    put: (key, value, options) => call(async () => withMethods(await binding.put(key, value, opts(options)))),
     putMany: async (entries) => (await binding.putMany(entries)).map(withMethods),
-    delete: (keys) => binding.delete(keys),
-    list: async (options) => { const r = await binding.list(options); r.objects = r.objects.map(withMethods); return r; },
+    delete: (keys, options) => call(() => binding.delete(keys, opts(options))),
+    list: (options) => call(async () => { const r = await binding.list(opts(options)); r.objects = r.objects.map(withMethods); return r; }),
   };
 }

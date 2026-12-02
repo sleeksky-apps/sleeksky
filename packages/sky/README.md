@@ -61,6 +61,21 @@ Each interface has a mode, `none`, `optional` or `required`; `sky.users` in `sle
 is never treated as a call from the app. Sessions renew themselves: `withSky` writes the renewed cookie on the
 response (or use `renewedSessionCookie(req)`).
 
+## Shared files (account, package, user)
+
+An R2 binding with a `scope` in `sleeksky.json` is a folder shared with the package's other apps (the platform's
+docs/shared-files.md): `account` (this customer's apps), `package` (every app of the package) or `user` (one person,
+across the apps they use). Reads are open to the app, except a user folder; writes need a person:
+
+```js
+await files(env.PACKAGE_FILES).get("assets/logo.png");
+await files(env.ACCOUNT_FILES).put("brand/logo.png", body, { as: req });   // an owner (or anyone, with readwrite)
+await files(env.USER_FILES).get("prefs.json", { as: req });                // only the person
+```
+
+Running on its own, declare each as a local R2 bucket in `wrangler.jsonc` and pass the manifest's bindings to
+`withSky(app, { r2: manifest.resources.r2, package: manifest.id })`: it wraps them with the same rules.
+
 ## Connections (Gmail, Google Calendar, Microsoft 365)
 
 With `connections` in `sleeksky.json`, people connect their Google or Microsoft account and the app gets access

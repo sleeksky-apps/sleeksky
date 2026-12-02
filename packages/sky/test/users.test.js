@@ -111,3 +111,44 @@ test("a session past half its life is renewed, and the renewal is kept for the c
   const c = await readUserToken(fresh, (await signingKey(`${env0.SKY_SECRET}:user-token`)).publicKey);
   assert.ok(c.exp > iat + 30 * 86400, "a later expiry");
 });
+
+// ---------------- shared folders: files() with `as`, and the local stand-in (shared-local.js)
+
+import { files } from "../src/files.js";
+import { wrapShared } from "../src/shared-local.js";
+
+function memBucket() {
+  const m = new Map();
+  const obj = (key, v) => v && ({ key, size: v.body.length, customMetadata: v.meta, text: async () => v.body });
+  return { m,
+    async head(k) { return obj(k, m.get(k)); }, async get(k) { return obj(k, m.get(k)); },
+    async put(k, body, o = {}) { m.set(k, { body: String(body), meta: o.customMetadata }); return obj(k, m.get(k)); },
+    async delete(ks) { for (const k of [ks].flat()) m.delete(k); },
+    async list(o = {}) { return { objects: [...m.keys()].filter((k) => k.startsWith(o.prefix ?? "")).sort().map((k) => obj(k, m.get(k))), truncated: false, delimitedPrefixes: [] }; },
+  };
+}
+
+test("shared folders off the platform: same folders and rules, the person from the stand-in's tokens", async () => {
+  const env = { ...env0, PKG: memBucket(), USR: memBucket(), FILES: memBucket() };
+  const r2 = [{ binding: "FILES" }, { binding: "PKG", scope: "package" }, { binding: "USR", scope: "user" }];
+  const e = wrapShared(env, r2, "zappy");
+  assert.equal(e.FILES, env.FILES, "the app's own bucket is left alone");
+  const iat = Math.floor(Date.now() / 1000);
+  const tok = (over = {}) => signUserToken({ iss: "sky", aud: "local", sub: "5", email: "ana@x.com", name: "", role: "member", dev: false, sid: "local", kind: "session", iat, exp: iat + 600, ...over }, `${env0.SKY_SECRET}:user-token`);
+
+  const pkg = files(e.PKG);
+  await assert.rejects(pkg.put("a.txt", "x"), (err) => err instanceof SkyError && err.code === "user_required");
+  await assert.rejects(pkg.put("a.txt", "x", { as: await tok() }), (err) => err.code === "user_forbidden" && err.status === 403);
+  const req = new Request(O, { headers: { cookie: `__sky_session=${await tok({ role: "owner" })}` } });
+  const o = await pkg.put("a.txt", "hi", { as: req });
+  assert.equal(o.key, "a.txt");
+  assert.deepEqual(env.PKG.m.get("_pkg/zappy/a.txt").meta, { by: "ana@x.com", app: "local" });
+  assert.equal(await (await pkg.get("a.txt")).text(), "hi");
+  assert.deepEqual((await pkg.list()).objects.map((x) => x.key), ["a.txt"]);
+
+  const usr = files(e.USR);
+  await assert.rejects(usr.get("p.json"), (err) => err.code === "user_required");
+  await usr.put("p.json", "{}", { as: await tok({ sub: "9" }) });
+  assert.ok(env.USR.m.has("_user/9/zappy/p.json"));
+  assert.equal((await usr.list({ as: await tok({ sub: "10" }) })).objects.length, 0, "another person sees none of it");
+});

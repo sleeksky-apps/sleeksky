@@ -22,6 +22,7 @@ import { scopeSql } from "./scope-sql.js";
 import { CONNECT_PATH, ConnError, connectPage, connectionsApi } from "./connections.js";
 import { DEV_SECRET, MCP_STANDIN, devSignin, isLocal, isOwner, secretOf, sign, verify } from "./tokens.js";
 import { mcpStandin } from "./mcp-standin.js";
+import { wrapShared } from "./shared-local.js";
 import {
   MCP_TTL, SESSION_HEADER, SESSION_TTL, TOKEN_HEADER, interfaceOf, modeRefusal, needsRenewal, parseTtl, peekClaims,
   readUserToken, renewals, sessionCookie, signUserToken, signingKey, userSettings,
@@ -483,7 +484,9 @@ const everyMinutes = (every) => {
  * Options: { schedules, secrets, name, mcp } (name: shown on the sign-in page; default APP_NAME).
  * On the platform (APP_ID set) the app's handlers are called unchanged.
  */
-export function withSky(app, { schedules = [], secrets = [], name, mcp } = {}) {
+export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [], package: pkg } = {}) {
+  // Shared folders (resources.r2 with a scope) on local buckets, with the platform's rules (shared-local.js).
+  const local = (env) => wrapShared(env, r2, pkg || "local");
   const wrapped = {
     async fetch(req, env, ctx) {
       if (env.APP_ID) return withRenewal(req, await app.fetch(req, env, ctx));
@@ -499,7 +502,7 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp } = {}) {
         if (r) {
           env = await withSecrets(env, secrets, isLocal(url));
           if (!env.CONSOLE_URL) env = { ...env, CONSOLE_URL: url.origin + CONSOLE };
-          return withRenewal(r.req, await app.fetch(r.req, { ...env, [MCP_STANDIN]: true }, ctx));
+          return withRenewal(r.req, await app.fetch(r.req, local({ ...env, [MCP_STANDIN]: true }), ctx));
         }
       }
       if (url.pathname === "/_sky" || url.pathname.startsWith("/_sky/")) {
@@ -515,7 +518,7 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp } = {}) {
       }
       env = await withSecrets(env, secrets, isLocal(url));
       if (!env.CONSOLE_URL) env = { ...env, CONSOLE_URL: url.origin + CONSOLE };
-      return withRenewal(req, await app.fetch(req, env, ctx));
+      return withRenewal(req, await app.fetch(req, local(env), ctx));
     },
     async scheduled(controller, env, ctx) {
       if (!env.APP_ID) {
@@ -525,7 +528,7 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp } = {}) {
         for (const s of schedules) {
           const every = everyMinutes(s.every);
           if (!every || minute % every !== 0) continue;
-          const res = await app.fetch(new Request(origin + s.path, { method: "POST" }), env, ctx);
+          const res = await app.fetch(new Request(origin + s.path, { method: "POST" }), local(env), ctx);
           if (!res.ok) console.error(`[sky] schedule ${s.path}: ${res.status}`);
         }
       }

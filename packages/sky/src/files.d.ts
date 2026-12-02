@@ -4,7 +4,14 @@ export function isR2Bucket(binding: unknown): binding is R2Bucket;
  * Wrap an app's R2 binding so the same code works on SleekSky's shared storage and on a bucket of the app's own.
  * A real R2Bucket is returned unchanged. On shared storage, getMany and putMany (up to 100) save subrequests.
  */
+/** Who a shared-folder call is made as: a request (its session cookie or MCP token) or a user token. */
+export type FilesAs = { as?: Request | string };
 export function files(binding: unknown): R2Bucket & {
+  head(key: string, options?: FilesAs): Promise<R2Object | null>;
+  get(key: string, options?: R2GetOptions & FilesAs): Promise<R2ObjectBody | null>;
+  put(key: string, value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob, options?: R2PutOptions & FilesAs): Promise<R2Object | null>;
+  delete(keys: string | string[], options?: FilesAs): Promise<void>;
+  list(options?: R2ListOptions & FilesAs): Promise<R2Objects>;
   getMany?(keys: string[]): Promise<(R2ObjectBody | null)[]>;
   putMany?(entries: { key: string; value: string | ArrayBuffer | ArrayBufferView; options?: R2PutOptions }[]): Promise<(R2Object | null)[]>;
 };
