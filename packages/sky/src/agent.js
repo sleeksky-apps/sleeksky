@@ -36,27 +36,31 @@ export const GATEWAY_TOOLS = [
 ];
 
 /** The gateway for one person. `client` is the name the target apps' MCP servers see in initialize. */
-export function agentGateway(env, { as, client = "agent" } = {}) {
+export function agentGateway(env, { as, client = "agent", send } = {}) {
   const sessions = new Map(); // app → mcp-session-id ("-" when the server keeps none)
+  const instructions = new Map();
   const toolCache = new Map();
   let apps = null;
 
-  const post = (app, body, sid) => skyFetch(env, `${SKY}/api/app/agent/mcp/${encodeURIComponent(app)}`, {
+  // `send(app, init)` replaces the transport, e.g. for MCP servers the agent app reaches itself.
+  const transport = send ?? ((app, init) => skyFetch(env, `${SKY}/api/app/agent/mcp/${encodeURIComponent(app)}`, init, { as }));
+  const post = (app, body, sid, signal) => transport(app, {
     method: "POST",
     headers: {
       "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": PROTOCOL,
       ...(sid && sid !== "-" ? { "mcp-session-id": sid } : {}),
     },
     body: JSON.stringify(body),
-  }, { as });
+    signal,
+  });
 
-  async function rpc(app, method, params, retried = false) {
+  async function rpc(app, method, params, signal, retried = false) {
     if (method !== "initialize" && !sessions.has(app)) await initialize(app);
     const sid = sessions.get(app);
-    const res = await post(app, { jsonrpc: "2.0", id: crypto.randomUUID(), method, params }, sid);
+    const res = await post(app, { jsonrpc: "2.0", id: crypto.randomUUID(), method, params }, sid, signal);
     if ((res.status === 404 || res.status === 400) && sid && sid !== "-" && !retried && method !== "initialize") {
       sessions.delete(app); // their session ended: start again
-      return rpc(app, method, params, true);
+      return rpc(app, method, params, signal, true);
     }
     if (!res.ok) {
       const d = await res.json().catch(() => ({}));
@@ -69,7 +73,8 @@ export function agentGateway(env, { as, client = "agent" } = {}) {
   }
 
   async function initialize(app) {
-    await rpc(app, "initialize", { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: client, version: "1" } });
+    const r = await rpc(app, "initialize", { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: client, version: "1" } });
+    instructions.set(app, r?.instructions ? String(r.instructions) : "");
     await post(app, { jsonrpc: "2.0", method: "notifications/initialized" }, sessions.get(app)).catch(() => {});
   }
 
@@ -93,8 +98,8 @@ export function agentGateway(env, { as, client = "agent" } = {}) {
     return toolCache.get(app).filter((t) => !q || t.name.toLowerCase().includes(q) || (t.description || "").toLowerCase().includes(q));
   }
 
-  async function call(app, tool, args = {}) {
-    const r = await rpc(app, "tools/call", { name: tool, arguments: args });
+  async function call(app, tool, args = {}, { signal } = {}) {
+    const r = await rpc(app, "tools/call", { name: tool, arguments: args }, signal);
     return { isError: !!r?.isError, content: clip(r?.structuredContent ?? textOf(r?.content)) };
   }
 
@@ -111,10 +116,18 @@ export function agentGateway(env, { as, client = "agent" } = {}) {
     }
   }
 
-  return { definitions: GATEWAY_TOOLS, run, apps: list, tools, call };
+  /** What the app's MCP server says about using it (initialize's instructions), or "". */
+  async function notes(app) {
+    if (!sessions.has(app)) await initialize(app);
+    return instructions.get(app) ?? "";
+  }
+
+  return { definitions: GATEWAY_TOOLS, run, apps: list, tools, call, notes };
 }
 
-const textOf = (content) => (Array.isArray(content) ? content.map((c) => (c.type === "text" ? c.text : `[${c.type}]`)).join("\n") : content ?? null);
+const textOf = (content) => (Array.isArray(content)
+  ? content.map((c) => (c.type === "text" ? c.text : c.type === "resource" && c.resource?.text ? c.resource.text : `[${c.type}]`)).join("\n")
+  : content ?? null);
 
 function clip(v) {
   const s = typeof v === "string" ? v : JSON.stringify(v);

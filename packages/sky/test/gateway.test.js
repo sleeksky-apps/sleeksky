@@ -45,3 +45,18 @@ test("gateway: unknown apps and refusals come back as errors for the model", asy
   assert.match((await gw.run("app_tools", { app: "t-nomcp" })).error, /apps_list/);
   assert.match((await gw.run("nope", { app: "t-tasks" })).error, /No gateway tool/);
 });
+
+test("gateway: notes, resource text, and a custom transport", async () => {
+  const sent = [];
+  const gw = agentGateway({}, { as: "t", send: async (app, init) => {
+    sent.push(app);
+    const b = JSON.parse(init.body);
+    if (!b.id) return new Response(null, { status: 202 });
+    const r = (result) => Response.json({ jsonrpc: "2.0", id: b.id, result });
+    if (b.method === "initialize") return r({ instructions: "Call get_docs first." });
+    return r({ content: [{ type: "resource", resource: { text: "file body" } }, { type: "image" }] });
+  } });
+  assert.equal(await gw.notes("srv-1"), "Call get_docs first.");
+  assert.deepEqual(await gw.call("srv-1", "read", {}), { isError: false, content: "file body\n[image]" });
+  assert.ok(sent.every((a) => a === "srv-1"));
+});
