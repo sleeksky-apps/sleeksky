@@ -45,7 +45,8 @@ export async function verifySkyCall(key, header, { method = "POST", path, body =
   return diff === 0;
 }
 
-const ROLES = ["owner", "staff", "member"];
+// admin: added as an app admin from the account's Users page (the app's highest role, not locked like owner).
+const ROLES = ["owner", "admin", "staff", "member"];
 const OPS = ["upsert"];
 
 /** Checks a /_sky/users body; returns { op, user, reason } or a string saying what's wrong. */
