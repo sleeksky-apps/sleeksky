@@ -366,8 +366,8 @@ async function handle(req, env, options) {
   // Agent apps (docs/mcp-client.md): the person's other apps, and their MCP servers called as them.
   if (path.startsWith("/api/app/agent/")) return agentApi(req, env, options, path, caller);
 
-  // Nothing to do off the platform: there's no edge cache, and no "Your apps" list to take the app off.
-  if ((path === "/api/app/cache/invalidate" || path === "/api/app/signins/remove") && m === "POST") return json({ ok: true });
+  // Nothing to do off the platform: there's no edge cache, and no "Your apps" list to take the app off or show it on.
+  if ((path === "/api/app/cache/invalidate" || path === "/api/app/signins/remove" || path === "/api/app/icon" || path === "/api/app/preview") && m === "POST") return json({ ok: true });
 
   // Connections with the app's own OAuth client (connections.js); the browser part comes from withSky.
   if (path.startsWith("/api/app/connections")) { const r = await connectionsApi(req, env, options, path); if (r) return r; }

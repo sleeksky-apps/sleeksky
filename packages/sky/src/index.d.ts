@@ -99,6 +99,10 @@ export function skyHas(env: SkyEnv, service: string): Promise<boolean>;
 export function skyManages(env: SkyEnv, what: "domains" | "edge_cache" | "billing" | (string & {})): Promise<boolean>;
 export function skyRelease(env: SkyEnv): Promise<SkyRelease | null>;
 export function forgetSkyInfo(): void;
+/** The app's icon on its "Your apps" tile (PNG, JPEG, WebP, GIF or SVG, up to 200 KB); null: the product's icon. */
+export function setAppIcon(env: SkyEnv, image: Uint8Array | ArrayBuffer | null): Promise<{ ok: true; version: string | null }>;
+/** A picture of what the app holds, shown on its tile in place of the icon (PNG, JPEG or WebP, up to 2 MB); null removes it. */
+export function setAppPreview(env: SkyEnv, image: Uint8Array | ArrayBuffer | null): Promise<{ ok: true; version: string | null }>;
 
 export type SkyProvider = "google" | "microsoft";
 export interface SkyConnection {

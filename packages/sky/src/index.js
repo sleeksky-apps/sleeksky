@@ -176,6 +176,30 @@ export async function skyRelease(env) {
   return (await skyInfo(env))?.release ?? null;
 }
 
+const toBase64 = (image) => {
+  if (image === null) return null;
+  const b = image instanceof Uint8Array ? image : new Uint8Array(image);
+  let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+
+/**
+ * The app's icon on its tile in the console's "Your apps": PNG, JPEG, WebP, GIF or SVG bytes, up to 200 KB; null goes
+ * back to the product's icon. Off the platform there's no such list, and it does nothing.
+ */
+export function setAppIcon(env, image) {
+  return sky(env, "/api/app/icon", { body: { image: toBase64(image) }, timeout: 15_000 });
+}
+
+/**
+ * A picture of what the app holds (a site's home page, say), shown on its tile in place of the icon, cropped from the
+ * top: PNG, JPEG or WebP bytes, up to 2 MB (about 1280×800 is plenty); null removes it.
+ */
+export function setAppPreview(env, image) {
+  return sky(env, "/api/app/preview", { body: { image: toBase64(image) }, timeout: 30_000 });
+}
+
 /** Forget the cached init (tests, or after a change the app made itself). */
 export function forgetSkyInfo() { info = null; }
 

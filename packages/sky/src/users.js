@@ -103,7 +103,7 @@ export const USER_DEFAULTS = {
   "connections.start": { mode: "optional" }, "connections.list": { mode: "optional" }, "connections.get": { mode: "optional" },
   "connections.token": { mode: "optional" }, "connections.delete": { mode: "optional" },
   "mcp.connections.list": { mode: "optional" }, "mcp.connections.revoke": { mode: "optional" },
-  "agent": { mode: "required" }, "analytics.sql": { mode: "none" }, "cache.invalidate": { mode: "none" }, "domains": { mode: "optional" },
+  "agent": { mode: "required" }, "analytics.sql": { mode: "none" }, "cache.invalidate": { mode: "none" }, "domains": { mode: "optional" }, "look": { mode: "none" },
   "services.openrouter": { mode: "optional" }, "services.dataforseo": { mode: "optional" },
 };
 
@@ -117,7 +117,7 @@ export function interfaceOf(host, method, path) {
     "/api/app/signins/remove": "signins.remove", "/api/app/mail/send": "mail.send", "/api/app/mail/conversation/send": "mail.conversation.send",
     "/api/app/mail/signin-code": "mail.signin_code", "/api/app/connections/start": "connections.start", "/api/app/connections": "connections.list",
     "/api/app/mcp/connections": "mcp.connections.list", "/api/app/analytics/sql": "analytics.sql", "/api/app/cache/invalidate": "cache.invalidate",
-    "/api/app/domains": "domains",
+    "/api/app/domains": "domains", "/api/app/icon": "look", "/api/app/preview": "look",
   }[path];
   if (exact) return exact;
   if (/^\/api\/app\/connections\/[^/]+\/token$/.test(path)) return "connections.token";
