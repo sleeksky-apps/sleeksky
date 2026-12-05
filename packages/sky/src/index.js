@@ -4,7 +4,7 @@
 // on its own, SKY is the app's own `Sky` entrypoint from "@sleeksky/sky/standalone", which answers the same calls with
 // the app's own keys. Either way the app calls env.SKY the same way, and this client works with both.
 
-import { SESSION_HEADER, TOKEN_HEADER, readUserToken, renewals, sessionCookie, tokenOf } from "./users.js";
+import { SESSION_HEADER, TOKEN_HEADER, keyFor, readUserToken, renewals, sessionCookie, tokenOf } from "./users.js";
 
 const ORIGIN = "https://sky";
 
@@ -86,7 +86,9 @@ export async function skyFetch(env, url, init = {}, { as } = {}) {
 export async function skyUser(env, req) {
   const token = tokenOf(req);
   if (!token) return null;
-  const key = (await skyInfo(env))?.user_token_key;
+  // The platform's master key can change: a token names its key (kid), and init lists every trusted one.
+  const i = await skyInfo(env);
+  const key = keyFor(token, i?.user_token_keys, i?.user_token_key);
   const c = key ? await readUserToken(token, key) : null;
   if (!c) return null;
   const app = (await skyInfo(env))?.app?.id;

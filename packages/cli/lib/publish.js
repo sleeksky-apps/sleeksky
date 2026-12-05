@@ -129,13 +129,22 @@ export async function publish(args, { controller, token }) {
   rmSync(out, { recursive: true, force: true });
 
   // 3. register
+  // Which @sleeksky/sky the bundle was built with (the one installed in the app), so the platform can tell apps that
+  // can't yet check tokens signed with a newer master key (sky-controller: claude-artifacts/PLAN-rotatable-keys.md).
+  let skyVersion = null;
+  for (let d = resolve(app); ; d = resolve(d, "..")) {
+    const f = join(d, "node_modules", "@sleeksky", "sky", "package.json");
+    if (existsSync(f)) { try { skyVersion = JSON.parse(readFileSync(f, "utf8")).version || null; } catch { /* unreadable */ } break; }
+    if (resolve(d, "..") === d) break;
+  }
   const body = await request(`${controller}/api/releases`, {
     method: "POST", token,
     json: {
       notes: String(args.notes || "").split("|").join("\n"), dataNote: args["data-note"] || null, security: !!args.security, beta: !!args.beta, content: !!args.content, breaking,
       migrations, mainModule: main, modules, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags || [],
-      manifest, assets: manifest.assets ? assets : null,
+      manifest, assets: manifest.assets ? assets : null, skyVersion,
     },
   });
   console.log(`${manifest.name} ${version}${args.beta ? "-beta" : ""} registered with ${controller}${body.message ? `. ${body.message}` : "."}`);
+  if (body.warning) console.warn(`Warning: ${body.warning}`);
 }

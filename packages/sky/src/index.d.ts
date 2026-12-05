@@ -16,8 +16,10 @@ export interface SkyInfo {
   release?: SkyRelease;
   /** Each SKY interface's mode and the token kinds it takes (docs/sky-users.md). */
   users?: Record<string, { mode: "none" | "optional" | "required"; tokens: SkyTokenKind[] }>;
-  /** The public key (Ed25519, raw, base64url) that checks user tokens. */
+  /** The current public key (Ed25519, raw, base64url) that checks user tokens. */
   user_token_key?: string;
+  /** Every public key the platform trusts for user tokens, by the master key id a token names in its header (kid). */
+  user_token_keys?: { kid: string; key: string }[];
 }
 
 export type SkyTokenKind = "session" | "mcp" | "job";

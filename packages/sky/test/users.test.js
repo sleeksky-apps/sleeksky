@@ -152,3 +152,35 @@ test("shared folders off the platform: same folders and rules, the person from t
   assert.ok(env.USR.m.has("_user/9/zappy/p.json"));
   assert.equal((await usr.list({ as: await tok({ sub: "10" }) })).objects.length, 0, "another person sees none of it");
 });
+
+test("skyUser: a token names its master key (kid); init's user_token_keys picks the key, user_token_key alone still works", async () => {
+  const { keyFor, tokenKid } = await import("../src/users.js");
+  const k1 = await signingKey("k1-secret-".repeat(4)), k2 = await signingKey("k2-secret-".repeat(4));
+  const b64u = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const now = Math.floor(Date.now() / 1000);
+  const claims = { iss: "sky", aud: "t-app", sub: "7", email: "a@b.co", name: "A", role: "member", dev: false, sid: "s1", kind: "session", iat: now, exp: now + 600 };
+  const make = async (key, kid) => {
+    const head = b64u(JSON.stringify({ alg: "EdDSA", typ: "JWT", ...(kid ? { kid } : {}) })), body = b64u(JSON.stringify(claims));
+    const sig = new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, key.privateKey, new TextEncoder().encode(`${head}.${body}`)));
+    return `${head}.${body}.${btoa(String.fromCharCode(...sig)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+  };
+  const old = await make(k1), fresh = await make(k2, "k2");
+  assert.equal(tokenKid(old), "k1");
+  assert.equal(tokenKid(fresh), "k2");
+  const keys = [{ kid: "k2", key: k2.publicKey }, { kid: "k1", key: k1.publicKey }];
+  assert.equal(keyFor(old, keys, k2.publicKey), k1.publicKey);
+  assert.equal(keyFor(fresh, [{ kid: "k1", key: k1.publicKey }]), null, "a key the list doesn't hold");
+  assert.equal(keyFor(fresh, null, k2.publicKey), k2.publicKey, "an older platform: the single key");
+
+  const envFor = (init) => ({ SKY: { fetch: async () => Response.json({ app: { id: "t-app" }, ttl: 300, ...init }) } });
+  const req = (t) => new Request(O, { headers: { "x-sky-user-token": t } });
+  forgetSkyInfo();
+  const both = envFor({ user_token_key: k2.publicKey, user_token_keys: keys });
+  assert.equal((await skyUser(both, req(old)))?.email, "a@b.co", "a k1 token while k2 is current");
+  assert.equal((await skyUser(both, req(fresh)))?.email, "a@b.co", "a k2 token");
+  forgetSkyInfo();
+  const single = envFor({ user_token_key: k1.publicKey });
+  assert.equal((await skyUser(single, req(old)))?.email, "a@b.co", "an older platform without the list");
+  assert.equal(await skyUser(single, req(fresh)), null);
+  forgetSkyInfo();
+});

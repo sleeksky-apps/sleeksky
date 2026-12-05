@@ -64,6 +64,20 @@ export async function readUserToken(token, publicKey, now = Date.now()) {
   } catch { return null; }
 }
 
+/** The master key id a token names in its header (kid), or "k1" when it names none. */
+export function tokenKid(token) {
+  try { const h = JSON.parse(fromUtf8b64u(String(token).split(".")[0] || "")); return typeof h.kid === "string" && /^k[1-9][0-9]{0,5}$/.test(h.kid) ? h.kid : "k1"; } catch { return "k1"; }
+}
+
+/**
+ * The public key to check a token with: the one its kid names from the platform's list ([{ kid, key }]), or, from a
+ * platform that sends no list, the single key. Null when the list doesn't hold the key the token names.
+ */
+export function keyFor(token, keys, single) {
+  if (Array.isArray(keys) && keys.length) return keys.find((k) => k?.kid === tokenKid(token))?.key ?? null;
+  return single ?? null;
+}
+
 export function peekClaims(token) {
   try { return JSON.parse(fromUtf8b64u(String(token).split(".")[1] || "")); } catch { return null; }
 }
