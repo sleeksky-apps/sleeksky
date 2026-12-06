@@ -492,12 +492,12 @@ async function console_(req, env, url, name) {
 <form method="post" action="${CONSOLE}/auth"><input type="hidden" name="redirect" value="${esc(redirect)}"><input type="hidden" name="state" value="${esc(state)}">
 <input type="email" name="email" required autofocus placeholder="you@example.com" value="${dev ? "dev@localhost" : ""}">
 <button>${dev ? "Sign in" : "Email me a sign-in link"}</button></form>
-${dev ? '<p class="note">Development sign-in (DEV_SIGNIN=1 on a local address): no email, and you\'re an owner.</p>' : ""}`);
+${dev ? '<p class="note">Development sign-in (DEV_SIGNIN=1 on a local address): no email; dev@localhost and OWNER_EMAILS are owners, anyone else signs in as themselves.</p>' : ""}`);
 
   if (req.method !== "POST") return form();
   const email = String(q.email || "").trim().toLowerCase();
   if (!EMAIL_RE.test(email) && !(dev && email === "dev@localhost")) return form("<p>Enter a valid email.</p>");
-  if (dev) return finish(env, redirect, state, { email, name: email === "dev@localhost" ? "Developer" : null, owner: true }, true);
+  if (dev) return finish(env, redirect, state, { email, name: email === "dev@localhost" ? "Developer" : null, owner: isOwner(env, email, email === "dev@localhost") }, true);
 
   const link = new URL(`${CONSOLE}/link`, url.origin);
   link.searchParams.set("t", await sign(secret, { kind: "link", email, redirect: redirect.toString(), state }, 900));
