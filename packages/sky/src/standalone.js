@@ -374,8 +374,8 @@ async function handle(req, env, options) {
   if (path.startsWith("/_standalone/connect") && m === "GET")
     return connectPage(req, env, options, path.slice("/_standalone/connect".length), url.search, req.headers.get("x-sky-origin") || "");
 
-  if (path === "/api/app/domains" || path.startsWith("/api/app/domains/"))
-    throw new HttpError("Running on its own, custom domains are set up in your own Cloudflare account.", 501);
+  if (path === "/api/app/domains" || path.startsWith("/api/app/domains/") || path.startsWith("/api/app/mail-domains"))
+    throw new HttpError("Running on its own, custom domains and email are set up in your own Cloudflare account.", 501);
 
   throw new HttpError("Not found", 404);
 }
