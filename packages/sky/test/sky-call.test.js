@@ -37,7 +37,8 @@ test("key: SKY_CALL_KEY wins; derived from SKY_SECRET off the platform; none on 
 
 test("body validation", () => {
   assert.equal(typeof usersBody({ op: "remove", user }), "string");
-  assert.equal(typeof usersBody({ op: "upsert", user: { ...user, role: "admin" } }), "string");
+  assert.equal(typeof usersBody({ op: "upsert", user: { ...user, role: "superuser" } }), "string");
+  assert.equal(usersBody({ op: "upsert", user: { ...user, role: "admin" } }).user.role, "admin");
   assert.equal(typeof usersBody({ op: "upsert", user: { ...user, email: "nope" } }), "string");
   assert.deepEqual(usersBody({ op: "upsert", user, reason: "provision" }).user.email, "owner@example.com");
 });
