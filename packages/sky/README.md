@@ -10,6 +10,9 @@ own (`npm run dev`, or a deploy on someone's own Cloudflare account) **with the 
 
 On the platform, `SKY` is the platform's own binding and none of the stand-in runs.
 
+- `@sleeksky/sky/vectors`: `vectors(env.VECTORS)` gives one vector-search API (`upsert`, `query`, `deleteByIds`,
+  `count`, `clear`) on the platform's vector storage, the local `Vectors` stand-in and a Vectorize index of your own.
+  See **Vectors** below.
 - `@sleeksky/sky/files`: `files(env.SITE)` makes an R2 binding behave the same on the platform's shared storage
   (where results arrive as plain objects) and on a real bucket (returned unchanged). Use it for every R2 binding:
   `const site = files(env.SITE); const o = await site.get("a.json"); await o.json();`. Test with
@@ -97,6 +100,66 @@ await files(env.USER_FILES).get("prefs.json", { as: req });                // on
 Running on its own, declare each as a local R2 bucket in `wrangler.jsonc` and pass the manifest's bindings to
 `withSky(app, { r2: manifest.resources.r2, package: manifest.id })`: it wraps them with the same rules.
 
+## Vectors (semantic search)
+
+Declare a vector index in `sleeksky.json` and the platform gives the app a binding to its vector storage:
+
+```json
+"resources": { "vectorize": [{ "binding": "VECTORS", "dimensions": 512 }] }
+```
+
+Use it through `vectors()` from `@sleeksky/sky/vectors`, which gives the same five calls on the platform, with the
+local stand-in, and on a Vectorize index of your own:
+
+```js
+import { vectors } from "@sleeksky/sky/vectors";
+const v = vectors(env.VECTORS);
+await v.upsert([{ id: "doc_1:0", values: embedding, group: "space_7" }]);   // ≤ 500 a call; an existing id is replaced
+const { matches } = await v.query(queryEmbedding, { topK: 20, groups: ["space_7", "space_9"] }); // [{ id, score, group }]
+await v.deleteByIds(["doc_1:0"]);                                          // ≤ 1000; unknown ids are ignored
+await v.count();
+while (!(await v.clear()).done);                                           // deletes in batches
+```
+
+- `id`: 1–48 bytes of `A-Z a-z 0-9 . _ : -`. `values`: exactly the declared `dimensions`. `group`: optional, at most 64
+  bytes, and the only thing a query filters on (`groups`, at most 50). `topK`: 1–100, default 10. `score` is cosine
+  similarity, best first.
+- Errors are `SkyError`s with `code` `vectors_invalid` (400), `vectors_quota` (429), `vectors_unsupported` (501), ….
+- **It's an index, not a store.** Vectors aren't cloned with the app or kept in its backups: keep the text you embed in
+  your own tables and be able to rebuild the index from them (e.g. an admin "reindex" that runs `clear()` and upserts again).
+
+**Running locally.** Vectorize can't run under `wrangler dev`, so the stand-in answers instead: export it and bind it
+(it keeps vectors in a `sky_vectors` table it makes in `env.DB`, and searches them by brute force: fine for development,
+not for millions of vectors):
+
+```js
+export { Sky, Vectors } from "@sleeksky/sky/standalone";
+```
+
+```jsonc
+// wrangler.jsonc: running on its own only (the platform never reads it)
+"services": [
+  { "binding": "SKY", "service": "<this worker's name>", "entrypoint": "Sky" },
+  { "binding": "VECTORS", "service": "<this worker's name>", "entrypoint": "Vectors", "props": { "binding": "VECTORS", "dimensions": 512 } }
+]
+```
+
+`props` is optional: `binding` keeps each vector binding's vectors apart (default `"VECTORS"`), and `dimensions` is
+checked on every call (default: the size of the first vector stored).
+
+**On your own Cloudflare account** you can bind a real Vectorize index instead (`"vectorize": [{ "binding": "VECTORS",
+"index_name": "…" }]`); `vectors()` recognises it and adapts it (`opts.vectorize: true` forces that). Create it with the
+cosine metric and a metadata index on `g`, where the group is kept:
+
+```bash
+npx wrangler vectorize create my-index --dimensions=512 --metric=cosine
+npx wrangler vectorize create-metadata-index my-index --property-name=g --type=string
+```
+
+On a raw index `count()` comes from `describe()`, `deleteByIds` reports how many ids it was given, writes show up in
+queries a few seconds later, and `clear()` throws `vectors_unsupported` (Vectorize can't list its ids): delete the ids
+you stored, or recreate the index. Test with `node --test test/vectors.test.js`.
+
 ## Connections (Gmail, Google Calendar, Microsoft 365)
 
 With `connections` in `sleeksky.json`, people connect their Google or Microsoft account and the app gets access
@@ -147,6 +210,7 @@ platform's part when the app runs on its own (see **MCP** below). See the platfo
 | `https://sky/api/app/connections…` | Connections with your own OAuth client: the start link is on your app (`/_sky/console/connect`, served by `withSky`), tokens are sealed (with `SKY_SECRET`, or a key it makes and keeps in the same D1) in a `sky_connections` table of `env.DB`. Register `<app>/_sky/console/connect/google/callback` (and `/microsoft/callback`) as redirect URIs |
 | `https://sky/api/app/agent/apps`, `…/agent/mcp/<app>[/<key>]` | For agent apps (`mcp_client`): the apps named in `SKY_AGENT_APPS` (or `createSky({ agentApps })`), each called at its own `<url>/_mcp` as the person, through that app's stand-in. See **Agent apps** below |
 | `cache/invalidate`, `signins/remove` | `200`, nothing to do |
+| `GET https://sky/api/app/slugs`, `PUT https://sky/api/app/slugs` | Extra address slugs, as on the platform: `PUT {slugs: string[]}` replaces the set (same rules: 3–20 lowercase letters and numbers, at most one dash, not all digits, not reserved, up to 25; `400` otherwise). Answers `{slugs, base, address}` with `base` = `<SKY_APP_ID or local>.<PLATFORM_DOMAIN or localhost>` and `address` = `<APP_SUBDOMAIN or id>.<same>`. Kept in memory (lost on restart); nothing routes on them locally |
 | `domains` | `501`: set up domains in your own Cloudflare account |
 
 **Sign-in.** `withSky` sets `CONSOLE_URL` to the app's own `/_sky/console` when it isn't set, so the app's platform

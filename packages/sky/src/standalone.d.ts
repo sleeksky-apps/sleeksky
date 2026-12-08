@@ -1,4 +1,4 @@
-import type { WorkerEntrypoint } from "cloudflare:workers";
+import { WorkerEntrypoint } from "cloudflare:workers";
 
 export interface SkyKeys {
   openrouter?: string | null;
@@ -53,6 +53,20 @@ export interface SkyOAuth {
 /** The SKY binding's stand-in: bind SKY to this Worker's own "Sky" entrypoint when running on its own. */
 export const Sky: typeof WorkerEntrypoint;
 export function createSky(options?: SkyOptions): typeof WorkerEntrypoint;
+
+/**
+ * The platform's vector storage (resources.vectorize) when running on its own: brute-force cosine search over a
+ * sky_vectors table in env.DB. Bind it in wrangler.jsonc:
+ * "services": [{ "binding": "VECTORS", "service": "<this worker's name>", "entrypoint": "Vectors", "props": { "binding": "VECTORS", "dimensions": 512 } }]
+ * (props optional: binding defaults to "VECTORS", dimensions to the first vector stored). Use via vectors(env.VECTORS).
+ */
+export class Vectors extends WorkerEntrypoint {
+  upsert(items: import("./vectors").VectorItem[]): Promise<{ count: number }>;
+  query(values: number[] | Float32Array | Float64Array, opts?: import("./vectors").VectorQueryOptions): Promise<{ matches: import("./vectors").VectorMatch[] }>;
+  deleteByIds(ids: string[]): Promise<{ count: number }>;
+  count(): Promise<number>;
+  clear(): Promise<{ done: boolean; count: number }>;
+}
 
 export interface Schedule { every: string; path: string }
 /** A sleeksky.json secret; `random` ones are made from SKY_SECRET when env doesn't set them. */

@@ -13,6 +13,7 @@
 //
 // - Sky: a WorkerEntrypoint answering the SKY calls (https://sky/... and the platform services' URLs) with the app's
 //   own keys. createSky({ keys, mail, name }) makes one with options.
+// - Vectors: a WorkerEntrypoint standing in for the platform's vector storage (resources.vectorize), over env.DB.
 // - withSky: wraps the app's default export. Off the platform it serves the sign-in page apps send people to
 //   (CONSOLE_URL/auth), refuses outside requests to /_sky/*, and runs sleeksky.json schedules from a cron. On the
 //   platform (APP_ID set) it changes nothing.
@@ -23,6 +24,7 @@ import { CONNECT_PATH, ConnError, connectPage, connectionsApi } from "./connecti
 import { DEV_SECRET, MCP_STANDIN, devSignin, isLocal, isOwner, secretOf, sign, verify } from "./tokens.js";
 import { mcpStandin } from "./mcp-standin.js";
 import { wrapShared } from "./shared-local.js";
+import { vectorsLocal } from "./vectors-local.js";
 import { callSkyUsers, serveUsers, skyCallKey } from "./sky-call.js";
 export { signSkyCall, verifySkyCall, skyCallKey, callSkyUsers, SIGNATURE_HEADER } from "./sky-call.js";
 import {
@@ -67,6 +69,26 @@ async function callerOf(env, req) {
   if (c.aud !== appIdOf(env)) throw new HttpError("That token is for another app.", 401, "user_invalid", { signin: true });
   return c;
 }
+// Extra address slugs per app id (/api/app/slugs), with the platform's rules (sky-controller src/core.ts appSlugsProblem).
+const appSlugs = new Map();
+const SLUG_RESERVED = new Set([
+  "www", "app", "api", "admin", "origin", "domains", "preview", "mail", "auth", "status", "help", "docs", "blog",
+  "support", "billing", "dashboard", "console", "controller", "static", "assets", "cdn", "dev", "staging", "test",
+  "login", "signin", "account", "accounts", "official", "security", "verify",
+]);
+function appSlugsProblem(slugs) {
+  if (!Array.isArray(slugs)) return "slugs must be a list of strings.";
+  if (slugs.length > 25) return "At most 25 slugs per app.";
+  for (const s of slugs) {
+    if (typeof s !== "string") return "slugs must be a list of strings.";
+    const why = !s ? "Enter an address prefix." : s.length < 3 ? "Use at least 3 characters." : s.length > 20 ? "Use 20 characters or fewer."
+      : !/^[a-z0-9]+(-[a-z0-9]+)?$/.test(s) ? "Use lowercase letters and numbers, with at most one dash between two words."
+      : /^[0-9-]+$/.test(s) ? "Include at least one letter." : SLUG_RESERVED.has(s) || s.startsWith("sleeksky") ? "That prefix is reserved. Try another." : null;
+    if (why) return `${s || "(empty)"}: ${why}`;
+  }
+  return null;
+}
+
 const json = (data, status = 200) => Response.json(data, { status });
 const readJson = async (req) => { try { return await req.json(); } catch { return {}; } };
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -374,6 +396,20 @@ async function handle(req, env, options) {
   if (path.startsWith("/_standalone/connect") && m === "GET")
     return connectPage(req, env, options, path.slice("/_standalone/connect".length), url.search, req.headers.get("x-sky-origin") || "");
 
+  // Extra address slugs (the platform's /api/app/slugs), kept in memory per app id; base and address from
+  // PLATFORM_DOMAIN (default localhost) and APP_SUBDOMAIN. Nothing routes on them here: the app sees them as it would.
+  if (path === "/api/app/slugs" && (m === "GET" || m === "PUT")) {
+    const id = appIdOf(env), domain = env.PLATFORM_DOMAIN || "localhost";
+    if (m === "PUT") {
+      const b = await readJson(req);
+      const list = Array.isArray(b.slugs) ? b.slugs.map((x) => (typeof x === "string" ? x.trim().toLowerCase() : x)) : b.slugs;
+      const problem = appSlugsProblem(list);
+      if (problem) throw new HttpError(problem, 400);
+      appSlugs.set(id, [...new Set(list)].sort());
+    }
+    return json({ slugs: appSlugs.get(id) || [], base: `${id}.${domain}`, address: `${env.APP_SUBDOMAIN || id}.${domain}` });
+  }
+
   if (path === "/api/app/domains" || path.startsWith("/api/app/domains/") || path.startsWith("/api/app/mail-domains"))
     throw new HttpError("Running on its own, custom domains and email are set up in your own Cloudflare account.", 501);
 
@@ -413,6 +449,25 @@ export function createSky(options = {}) {
 }
 
 export const Sky = createSky();
+
+/**
+ * The platform's vector storage (resources.vectorize) for an app running on its own: brute-force cosine search over a
+ * sky_vectors table in env.DB, with the platform's checks and limits. Bind each vector binding to it in wrangler.jsonc:
+ *   "services": [{ "binding": "VECTORS", "service": "<this worker's name>", "entrypoint": "Vectors", "props": { "binding": "VECTORS", "dimensions": 512 } }]
+ * props are optional: binding names the vectors kept (default "VECTORS"), dimensions is checked on every call (default:
+ * the first vector stored). Use it through vectors(env.VECTORS) from "@sleeksky/sky/vectors".
+ */
+export class Vectors extends WorkerEntrypoint {
+  #v() {
+    const p = this.ctx?.props ?? {};
+    return vectorsLocal(this.env.DB, typeof p.binding === "string" && p.binding ? p.binding : "VECTORS", Number.isInteger(p.dimensions) && p.dimensions > 0 ? p.dimensions : null);
+  }
+  upsert(items) { return this.#v().upsert(items); }
+  query(values, opts) { return this.#v().query(values, opts); }
+  deleteByIds(ids) { return this.#v().deleteByIds(ids); }
+  count() { return this.#v().count(); }
+  clear() { return this.#v().clear(); }
+}
 
 /** A session past half its life gets a fresh token back in x-sky-session, as on the platform. */
 async function renewIfDue(env, req, res) {

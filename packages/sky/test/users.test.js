@@ -184,3 +184,16 @@ test("skyUser: a token names its master key (kid); init's user_token_keys picks 
   assert.equal(await skyUser(single, req(fresh)), null);
   forgetSkyInfo();
 });
+
+test("stand-in: address slugs, kept in memory, with the platform's rules", async () => {
+  const env = world();
+  const call = (init) => env.SKY.fetch("https://sky/api/app/slugs", init);
+  assert.deepEqual(await (await call()).json(), { slugs: [], base: "local.localhost", address: "local.localhost" });
+  const put = (slugs) => call({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ slugs }) });
+  const r = await put(["portal", "Acme-Help", "portal"]);
+  assert.equal(r.status, 200);
+  assert.deepEqual((await r.json()).slugs, ["acme-help", "portal"]);
+  assert.deepEqual((await (await call()).json()).slugs, ["acme-help", "portal"]);
+  for (const bad of [["ab"], ["a--b"], ["12345"], ["admin"], "portal"]) assert.equal((await put(bad)).status, 400, String(bad));
+  assert.deepEqual((await (await put([])).json()).slugs, []);
+});

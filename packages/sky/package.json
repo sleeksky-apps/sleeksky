@@ -1,6 +1,6 @@
 {
   "name": "@sleeksky/sky",
-  "version": "0.12.3",
+  "version": "0.13.0",
   "description": "The SKY binding for SleekSky apps: a client for the platform API, and a stand-in so the same app runs on its own.",
   "type": "module",
   "exports": {
@@ -19,6 +19,10 @@
     "./agent": {
       "types": "./src/agent.d.ts",
       "default": "./src/agent.js"
+    },
+    "./vectors": {
+      "types": "./src/vectors.d.ts",
+      "default": "./src/vectors.js"
     }
   },
   "files": [
