@@ -64,26 +64,67 @@ Each interface has a mode, `none`, `optional` or `required`; `sky.users` in `sle
 is never treated as a call from the app. Sessions renew themselves: `withSky` writes the renewed cookie on the
 response (or use `renewedSessionCookie(req)`).
 
-## Being told about people (`POST /_sky/users`)
+## Your team and your app's own users
 
-With `"users_endpoint": true` in `sleeksky.json`, the platform tells your app about a person before they ever open it: today, the account owner who set the app up (role `owner`), right after setup, before an assistant's first call and when a release is installed. Give `withSky` a `users` handler:
+The platform keeps the account's **team** (owners, admins and members, with the apps each may use). Everyone else who signs in is your app's own user: a customer, player, guest. The platform never adds those to the team, and your app never adds team members: membership only flows from the platform to the app. At sign-in (`skySignIn`'s answer) and in every push, `team` says which one a person is:
 
 ```js
+team: null                                                          // your app's own user
+team: { account_role: "owner" | "admin" | "member", access: true, initial_role: "editor" | null }
+```
+
+Roles are yours. The platform only says where a team member starts: `initial_role` (picked in the console from your roles) or, when it's null ("Let the app decide"), your mapping. After that your app owns the role; keep a `from_team` flag so you can drop it when they leave the team. `applyTeam` does the bookkeeping:
+
+```js
+import { withSky, applyTeam } from "@sleeksky/sky/standalone";
+
+const roles = {
+  list: [
+    { id: "admin", name: "Admin", description: "Everything, including settings", top: true }, // owners and admins get top
+    { id: "editor", name: "Editor", description: "Write and publish" },
+    { id: "viewer", name: "Viewer", description: "Read only" },
+  ],
+  fromPlatform: (team) => (team.account_role === "member" ? "editor" : "admin"), // optional
+};
+
 export default withSky(app, {
+  roles, // serves GET /_sky/roles, which the console shows when adding someone to the team
   users: {
-    async upsert(env, { email, name, platform_user_id, role, reason }) {
-      // role is the platform role: "owner" | "staff" | "member". Map it to your own roles. Must be idempotent.
-      await ensurePerson(env, email, name, { admin: role === "owner" });
-      return { ok: true }; // or { ok: false, error } to refuse
+    async upsert(env, { email, name, platform_user_id, team, reason }) {
+      const current = await findPerson(env, email); // { role, from_team } or null
+      const next = applyTeam(roles, current, team);
+      if (next.changed) await savePerson(env, { email, name, platform_user_id, role: next.role, from_team: next.from_team });
+      return { ok: true };
+    },
+    async teamLeft(env, { platform_user_id, email, reason }) {
+      // Removed from the team, or lost this app: drop roles that came from the team. They may still sign in as your own user.
+      const current = await findPerson(env, email);
+      const next = applyTeam(roles, current, null); // role null: your default for your own users (or refuse them)
+      if (next.changed) await savePerson(env, { email, role: next.role, from_team: false });
+    },
+    async remove(env, { platform_user_id, email }) {
+      // Blocked by the account: end their sessions. Keep their record and content.
+      await endSessions(env, email);
     },
   },
 });
 ```
 
-- Body: `{ "op": "upsert", "user": { email, name, platform_user_id, role }, "reason": "provision" }`. `withSky` checks it (400), checks the signature (401), calls the handler and answers `{ ok: true }` (422 for `{ ok: false }`, 500 if it throws). Without `users`, `/_sky/users` is 404.
+- `startingRole(roles, team)`: `initial_role` if you have it, else `fromPlatform`, else owner/admin → the `top` role and member → the first other role.
+- `applyTeam(roles, current, team)`: new team member → starting role; owner/admin with access → never below top; existing member → kept; not on the team (or no access) with a role from the team → `role: null`.
+- `mayChangeRole(roles, team, role)`: check it before your own UI changes a role (owners and admins keep the top role).
+- Roles changed in a release? The platform fetches `/_sky/roles` again on install; call `rolesChanged(env)` (from `@sleeksky/sky`) if they change at runtime.
+- `team(env)`: the team members with access to this app, read-only. `signin.allow(env, email, { as })` / `signin.disallow`: the app's allow list when its access mode is "your team and people you allow", called as a team member.
+
+## Being told about people (`POST /_sky/users`)
+
+With `"users_endpoint": true` in `sleeksky.json`, the platform tells your app about people before they ever open it: the owner who set the app up, team members who get access (at setup, at each release, and when the console changes their access), and people who leave the team or are blocked.
+
+- Bodies: `{ "op": "upsert", "user": { email, name, platform_user_id, role }, "team": {...} | null, "reason": "provision" }`; `{ "op": "team_left" | "remove", "platform_user_id", "email", "reason" }`. `role` is the platform role, kept for older apps; use `team`. `withSky` checks the body (400) and the signature (401), calls `upsert`, `teamLeft` or `remove` and answers `{ ok: true }` (422 for `{ ok: false }`, 500 if it throws, 501 if you have no handler for that op). Without `users`, `/_sky/users` is 404.
+- `GET /_sky/roles` (with `roles`): `{ "team_roles": [{ id, name, description, top? }] }`, signed the same way (`"<t>.GET /_sky/roles."`). Without `roles`, 404, and the console only offers "Let the app decide".
 - Signature: `x-sky-signature: t=<unix seconds>,v1=<hex HMAC-SHA256(key, "<t>.POST /_sky/users.<body>")>`, good for 5 minutes. The key is `SKY_CALL_KEY`, which the platform sets on every app; off the platform it's derived from `SKY_SECRET` (or the development secret with `DEV_SIGNIN=1` locally). `signSkyCall` / `verifySkyCall` are exported if you need them.
-- Keep your join-on-sign-in: the push can fail (the platform retries), and the app must still let its owner in.
-- Locally: `POST https://sky/_standalone/users` with `{ "user": { "email": "...", "role": "owner" } }` on the SKY binding (or `callSkyUsers(origin, await skyCallKey(env, true), user)` from `@sleeksky/sky/standalone`) calls your app's `/_sky/users` at `APP_URL` (default `http://localhost:8787`), signed.
+- Keep your join-on-sign-in: the push can fail (the platform retries), and the app must still let its team in. Run `applyTeam` with the sign-in answer's `team` too.
+- Locally: `POST https://sky/_standalone/users` with `{ "op": "upsert", "user": { "email": "...", "role": "owner" }, "team": {...} }` on the SKY binding (or `callSkyUsers(origin, await skyCallKey(env, true), user, { op, team })` from `@sleeksky/sky/standalone`) calls your app's `/_sky/users` at `APP_URL` (default `http://localhost:8787`), signed. Off the platform, `OWNER_EMAILS` are the team (owners) and everyone else is your own user.
 
 ## Shared files (account, package, user)
 

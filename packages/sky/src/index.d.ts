@@ -132,3 +132,32 @@ export function signSkyCall(key: string, call: { method?: string; path: string; 
 /** Whether an x-sky-signature header is a good signature of this call, made within the last 5 minutes. */
 export function verifySkyCall(key: string | null | undefined, header: string | null | undefined, call: { method?: string; path: string; body?: string; now?: number }): Promise<boolean>;
 export const SIGNATURE_HEADER: "x-sky-signature";
+
+/** A person's place on the account's team, as the platform says it (null: the app's own user). */
+export interface Team { account_role: "owner" | "admin" | "member"; access: boolean; initial_role: string | null }
+/** A role the app gives team members, shown in the platform's console when adding someone. top: owners and admins get it. */
+export interface AppRole { id: string; name: string; description?: string; top?: boolean }
+/** withSky's roles option: the list GET /_sky/roles serves, and how a platform role maps to one when none was picked. */
+export interface Roles { list: AppRole[]; fromPlatform?(team: Team): string | null | undefined }
+/** Checks a team value: the cleaned team, null, or what's wrong. */
+export function teamValue(t: unknown): Team | null | string;
+/** The list as GET /_sky/roles answers it. */
+export function rolesAnswer(roles: Roles | undefined): { team_roles: { id: string; name: string; description: string; top?: true }[] };
+/** The role a team member starts with: initial_role, else fromPlatform, else owner/admin → top, member → first non-top. */
+export function startingRole(roles: Roles | undefined, team: Team | null): string | null;
+/**
+ * What to store after the platform says `team` about a person (current: { role, from_team } or null if new).
+ * role null with changed: give them the app's default for its own users (or refuse them in a team-only app).
+ */
+export function applyTeam(roles: Roles | undefined, current: { role: string | null; from_team: boolean } | null, team: Team | null): { role: string | null; from_team: boolean; changed: boolean };
+/** Whether a role change keeps the team rules (owners and admins with access keep the top role). */
+export function mayChangeRole(roles: Roles | undefined, targetTeam: Team | null, role: string): { ok: true } | { ok: false; error: string };
+/** The account's team members with access to this app (read-only; apps never add team members). */
+export function team(env: any): Promise<{ platform_user_id: string | null; email: string; name: string; team: Team }[]>;
+/** The app's allow list (access mode "invite"), called as a team member with access. */
+export const signin: {
+  allow(env: any, email: string, opts?: { as?: any }): Promise<{ ok: boolean; changed: boolean }>;
+  disallow(env: any, email: string, opts?: { as?: any }): Promise<{ ok: boolean; changed: boolean }>;
+};
+/** Tell the platform the app's roles changed (it fetches GET /_sky/roles again). */
+export function rolesChanged(env: any): Promise<{ ok: boolean }>;

@@ -83,16 +83,25 @@ export interface McpSpec { consent?: string[]; api?: string }
 /** A person the platform tells the app about (POST /_sky/users). role is the platform role; the app maps it to its own. */
 export interface SkyUserUpsert {
   email: string; name: string; platform_user_id: string | null; role: "owner" | "admin" | "staff" | "member";
+  /** Their place on the account's team (null: not on it, or an older platform). Apply it with applyTeam. */
+  team: Team | null;
   /** Why: "provision" (app set up), "agent" (before an agent call), "release", "resync", "dev". */
   reason: string | null;
 }
 export interface SkyUsersHandler {
   /** Add or update the person; idempotent. Return { ok: false, error } to refuse. Needs sleeksky.json "users_endpoint": true. */
   upsert(env: any, user: SkyUserUpsert): { ok: boolean; error?: string } | void | Promise<{ ok: boolean; error?: string } | void>;
+  /** They left the account's team, or lost this app's access: drop roles that came from the team (applyTeam with null). */
+  teamLeft?(env: any, user: SkyUserLeft): { ok: boolean; error?: string } | void | Promise<{ ok: boolean; error?: string } | void>;
+  /** The account blocked them: end their sessions in the app. Their record and content stay. */
+  remove?(env: any, user: SkyUserLeft): { ok: boolean; error?: string } | void | Promise<{ ok: boolean; error?: string } | void>;
 }
-export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string; mcp?: McpSpec; r2?: { binding: string; scope?: string; access?: string }[]; package?: string; users?: SkyUsersHandler }): ExportedHandler<any>;
+export interface SkyUserLeft { platform_user_id: string; email: string | null; reason: string | null }
+export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string; mcp?: McpSpec; r2?: { binding: string; scope?: string; access?: string }[]; package?: string; users?: SkyUsersHandler; roles?: Roles }): ExportedHandler<any>;
+export { applyTeam, mayChangeRole, rolesAnswer, startingRole, teamValue } from "./index";
+import type { Team, Roles } from "./index";
 export { signSkyCall, verifySkyCall, SIGNATURE_HEADER } from "./index";
 /** The key platform calls are signed with: env.SKY_CALL_KEY, or off the platform one derived from SKY_SECRET. */
 export function skyCallKey(env: any, local?: boolean): Promise<string | null>;
 /** Call an app's POST /_sky/users as the platform does (local development, tests). */
-export function callSkyUsers(appUrl: string, key: string, user: { email: string; name?: string; role: "owner" | "admin" | "staff" | "member"; platform_user_id?: string }, opts?: { reason?: string; op?: "upsert"; fetch?: typeof fetch }): Promise<Response>;
+export function callSkyUsers(appUrl: string, key: string, user: { email: string; name?: string; role?: "owner" | "admin" | "staff" | "member"; platform_user_id?: string }, opts?: { reason?: string; op?: "upsert" | "team_left" | "remove"; team?: Team | null; fetch?: typeof fetch }): Promise<Response>;

@@ -25,8 +25,9 @@ import { DEV_SECRET, MCP_STANDIN, devSignin, isLocal, isOwner, secretOf, sign, v
 import { mcpStandin } from "./mcp-standin.js";
 import { wrapShared } from "./shared-local.js";
 import { vectorsLocal } from "./vectors-local.js";
-import { callSkyUsers, serveUsers, skyCallKey } from "./sky-call.js";
+import { callSkyUsers, serveRoles, serveUsers, skyCallKey } from "./sky-call.js";
 export { signSkyCall, verifySkyCall, skyCallKey, callSkyUsers, SIGNATURE_HEADER } from "./sky-call.js";
+export { applyTeam, mayChangeRole, rolesAnswer, startingRole, teamValue } from "./team.js";
 import {
   MCP_TTL, SESSION_HEADER, SESSION_TTL, TOKEN_HEADER, interfaceOf, modeRefusal, needsRenewal, parseTtl, peekClaims,
   readUserToken, renewals, sessionCookie, signUserToken, signingKey, userSettings,
@@ -279,7 +280,9 @@ async function handle(req, env, options) {
     const p = secret && (await verify(secret, b.code, "auth"));
     if (!p || p.redirect !== redirect) throw new HttpError("That sign-in code isn't valid, or has expired. Please sign in again.", 400);
     const session = await mintUser(env, { email: p.email, name: p.name, owner: !!p.owner }, { kind: "session", sid: "local", ttl: SESSION_TTL });
-    return json({ email: p.email, name: p.name ?? null, owner: !!p.owner, staff: false, session: { value: session.token, expires_at: session.expires_at } });
+    // Off the platform the owners (OWNER_EMAILS) are the team; everyone else is the app's own user.
+    const team = p.owner ? { account_role: "owner", access: true, initial_role: null } : null;
+    return json({ email: p.email, name: p.name ?? null, platform_user_id: null, team, owner: !!p.owner, staff: false, session: { value: session.token, expires_at: session.expires_at } });
   }
 
   // Signing out: nothing is stored here, so there's nothing to end; the app clears its cookie.
@@ -356,7 +359,7 @@ async function handle(req, env, options) {
     const origin = env.APP_URL || "http://localhost:8787";
     const key = await skyCallKey(env, isLocal(origin));
     if (!key) throw new HttpError("Set SKY_SECRET (or DEV_SIGNIN=1 locally) to sign calls to the app.", 503);
-    const r = await callSkyUsers(origin, key, b.user || {}, { reason: b.reason || "dev" });
+    const r = await callSkyUsers(origin, key, b.user || {}, { reason: b.reason || "dev", op: b.op || "upsert", team: b.team });
     return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
   }
 
@@ -390,6 +393,11 @@ async function handle(req, env, options) {
 
   // Nothing to do off the platform: there's no edge cache, and no "Your apps" list to take the app off or show it on.
   if ((path === "/api/app/cache/invalidate" || path === "/api/app/signins/remove" || path === "/api/app/icon" || path === "/api/app/preview") && m === "POST") return json({ ok: true });
+  // The team off the platform: the owners (OWNER_EMAILS). The allow list and role changes have nothing to do here.
+  if (path === "/api/app/team" && m === "GET")
+    return json({ team: String(env.OWNER_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)
+      .map((email) => ({ platform_user_id: null, email, name: "", team: { account_role: "owner", access: true, initial_role: null } })) });
+  if ((path === "/api/app/signin/allow" || path === "/api/app/signin/disallow" || path === "/api/app/roles/changed") && m === "POST") return json({ ok: true, changed: false });
 
   // Connections with the app's own OAuth client (connections.js); the browser part comes from withSky.
   if (path.startsWith("/api/app/connections")) { const r = await connectionsApi(req, env, options, path); if (r) return r; }
@@ -494,6 +502,7 @@ function withRenewal(req, res) {
 
 const CONSOLE = "/_sky/console";
 const USERS_PATH = "/_sky/users";
+const ROLES_PATH = "/_sky/roles";
 const HANDLERS = ["queue", "email", "tail", "trace", "tailStream"];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -611,10 +620,13 @@ const everyMinutes = (every) => {
  * - With `users` ({ upsert(env, { email, name, platform_user_id, role, reason }) }), it serves POST /_sky/users, on
  *   and off the platform: the platform (or the stand-in's https://sky/_standalone/users) tells the app about a person,
  *   signed with x-sky-signature (sky-call.js). Without `users`, /_sky/users is 404. Needs sleeksky.json "users_endpoint": true.
- * Options: { schedules, secrets, name, mcp, users } (name: shown on the sign-in page; default APP_NAME).
+ *   Ops: upsert (with `team`), team_left (users.teamLeft) and remove (users.remove); a missing handler answers 501.
+ * - With `roles` ({ list: [{ id, name, description, top? }], fromPlatform?(team) }), it serves GET /_sky/roles (signed),
+ *   which the platform's console shows when adding someone to the team. team.js applies them (applyTeam).
+ * Options: { schedules, secrets, name, mcp, users, roles } (name: shown on the sign-in page; default APP_NAME).
  * On the platform (APP_ID set) the app's handlers are called unchanged.
  */
-export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [], package: pkg, users } = {}) {
+export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [], package: pkg, users, roles } = {}) {
   // Shared folders (resources.r2 with a scope) on local buckets, with the platform's rules (shared-local.js).
   const local = (env) => wrapShared(env, r2, pkg || "local");
   const wrapped = {
@@ -622,6 +634,8 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [],
       const url = new URL(req.url);
       // The platform telling the app about a person (sky-call.js): signed, and only with a users handler.
       if (url.pathname === USERS_PATH) return serveUsers(req, env, users, await skyCallKey(env, isLocal(url)));
+      // The app's roles for team members, for the console's "add to team" (sky-call.js serveRoles).
+      if (url.pathname === ROLES_PATH) return serveRoles(req, roles, await skyCallKey(env, isLocal(url)));
       if (env.APP_ID) return withRenewal(req, await app.fetch(req, env, ctx));
       // MCP, as the platform does it (mcp-standin.js). x-sky-* headers only ever come from here.
       if ([...req.headers.keys()].some((h) => h.startsWith("x-sky-"))) {

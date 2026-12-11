@@ -240,3 +240,16 @@ export const mcpConnections = {
 
 // Signed calls from the platform into the app (POST /_sky/users): sky-call.js.
 export { signSkyCall, verifySkyCall, SIGNATURE_HEADER } from "./sky-call.js";
+
+// The account's team vs the app's own users, and the app's roles (team.js).
+export { applyTeam, mayChangeRole, rolesAnswer, startingRole, teamValue } from "./team.js";
+
+/** The account's team members with access to this app ({ platform_user_id, email, name, team }), read-only. */
+export const team = (env) => sky(env, "/api/app/team").then((r) => r.team);
+/** The app's allow list (access mode "invite"), called as a team member with access (pass their token as for other user calls). */
+export const signin = {
+  allow: (env, email, { as } = {}) => sky(env, "/api/app/signin/allow", { as, method: "POST", body: { email } }),
+  disallow: (env, email, { as } = {}) => sky(env, "/api/app/signin/disallow", { as, method: "POST", body: { email } }),
+};
+/** Tell the platform the app's roles changed, so it fetches GET /_sky/roles again. */
+export const rolesChanged = (env) => sky(env, "/api/app/roles/changed", { method: "POST", body: {} });
