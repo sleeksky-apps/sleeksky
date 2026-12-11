@@ -393,6 +393,8 @@ async function handle(req, env, options) {
 
   // Nothing to do off the platform: there's no edge cache, and no "Your apps" list to take the app off or show it on.
   if ((path === "/api/app/cache/invalidate" || path === "/api/app/signins/remove" || path === "/api/app/icon" || path === "/api/app/preview") && m === "POST") return json({ ok: true });
+  // Release notes off the platform: there are no releases yet (publishing makes them).
+  if (path === "/api/app/releases" && m === "GET") return json({ version: null, releases: [] });
   // The team off the platform: the owners (OWNER_EMAILS). The allow list and role changes have nothing to do here.
   if (path === "/api/app/team" && m === "GET")
     return json({ team: String(env.OWNER_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)

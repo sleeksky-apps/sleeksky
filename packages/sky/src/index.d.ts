@@ -165,3 +165,8 @@ export const signin: {
 };
 /** Tell the platform the app's roles changed (it fetches GET /_sky/roles again). */
 export function rolesChanged(env: any): Promise<{ ok: boolean }>;
+
+/** One release as releaseNotes gives it. installed_at: when this app moved to it (only for the version it runs). */
+export interface ReleaseNote { version: string; label: string; beta: boolean; security: boolean; notes: string[]; at: number; installed_at: number | null }
+/** Release notes for a "What's new" page: releases up to the running version, newest first. */
+export function releaseNotes(env: any, opts?: { limit?: number }): Promise<{ version: string | null; releases: ReleaseNote[] }>;

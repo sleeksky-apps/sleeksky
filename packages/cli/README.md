@@ -5,7 +5,7 @@ Publish your app to the [SleekSky](https://apps.sleeksky.com/docs) platform.
 ```bash
 npm i -g @sleeksky/cli        # or run it with npx @sleeksky/cli
 cd my-app                      # the folder with sleeksky.json
-sleeksky publish --notes "First release"   # publishes "version" from sleeksky.json
+sleeksky publish                          # publishes "version" from sleeksky.json, notes from CHANGELOG.md
 ```
 
 `sleeksky.json`'s `id` says which app on SleekSky this is: the platform creates the app with that id and adds you as
@@ -18,6 +18,7 @@ days, keeping the sign-in in `~/.sleeksky/credentials.json` (readable by you onl
 
 Commands:
 
+- Release notes: `--notes "A|B"`, or else the app's `CHANGELOG.md` section for the version (`## 1.2.0`, `## [1.2.0] - 2026-12-10`), one note per list item. A release without notes publishes with a warning. Apps show them to their users with `releaseNotes(env)` from `@sleeksky/sky`.
 - `sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--beta] [--content] [--allow-destructive "<why>"]`: publish the
   `version` in `sleeksky.json` (like package.json's; raise it for each release, it must be higher than the last). Build the app (the `release.build` command in `sleeksky.json`), bundle it with Wrangler, upload it and register the
   release. `--beta` publishes it as a beta: only accounts that turned on beta access get it, until you make it

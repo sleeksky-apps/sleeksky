@@ -4,7 +4,7 @@ The `SKY` binding for [SleekSky](https://apps.sleeksky.com/docs) apps, so one ap
 own (`npm run dev`, or a deploy on someone's own Cloudflare account) **with the same code**.
 
 - `@sleeksky/sky`: the client. `sky(env, path, { body })` calls the platform API; `skyInfo(env)` is init, cached for
-  its `ttl`; `skyHas(env, "ai")` checks a service; `skyManages(env, "domains")` says whether the platform runs it; `skyRelease(env)` gives the version the instance runs and the approved releases newer than it (`pending`, empty when up to date), its update `channel`, whether the owner `paused` updates and, for manual apps, `forced_at`. Show versions by their `label` (`latest_label`, each pending release's `label`): a beta release reads `<version>-beta`.
+  its `ttl`; `skyHas(env, "ai")` checks a service; `skyManages(env, "domains")` says whether the platform runs it; `skyRelease(env)` gives the version the instance runs and the approved releases newer than it (`pending`, empty when up to date), its update `channel`, whether the owner `paused` updates and, for manual apps, `forced_at`. Show versions by their `label` (`latest_label`, each pending release's `label`): a beta release reads `<version>-beta`. `releaseNotes(env, { limit })` is for a "What's new" page: the releases the app has had, up to the version it runs, newest first, each `{ version, label, security, notes: [...], at, installed_at }` (notes come from `sleeksky publish`: `--notes` or the app's `CHANGELOG.md`).
 - `@sleeksky/sky/standalone`: the stand-in for the platform. `Sky` is a `WorkerEntrypoint` that answers the same SKY
   calls with the app's own keys; `withSky(app)` adds the sign-in page and runs `sleeksky.json` schedules from a cron.
 

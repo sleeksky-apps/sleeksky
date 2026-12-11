@@ -137,14 +137,50 @@ export async function publish(args, { controller, token }) {
     if (existsSync(f)) { try { skyVersion = JSON.parse(readFileSync(f, "utf8")).version || null; } catch { /* unreadable */ } break; }
     if (resolve(d, "..") === d) break;
   }
+  // Release notes, shown in the console and to the app's users (releaseNotes in @sleeksky/sky): --notes "A|B", or the
+  // app's CHANGELOG.md section for this version.
+  let notes = String(args.notes || "").split("|").map((x) => x.trim()).filter(Boolean);
+  if (!notes.length && existsSync(join(app, "CHANGELOG.md"))) {
+    notes = changelogNotes(readFileSync(join(app, "CHANGELOG.md"), "utf8"), version);
+    if (notes.length) console.log(`Release notes from CHANGELOG.md (${notes.length}).`);
+  }
+  if (!notes.length) console.warn(`Warning: no release notes. Add a "## ${version}" section to CHANGELOG.md, or pass --notes "First change|Second change". The app's users see them under "What's new".`);
   const body = await request(`${controller}/api/releases`, {
     method: "POST", token,
     json: {
-      notes: String(args.notes || "").split("|").join("\n"), dataNote: args["data-note"] || null, security: !!args.security, beta: !!args.beta, content: !!args.content, breaking,
+      notes: notes.join("\n"), dataNote: args["data-note"] || null, security: !!args.security, beta: !!args.beta, content: !!args.content, breaking,
       migrations, mainModule: main, modules, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags || [],
       manifest, assets: manifest.assets ? assets : null, skyVersion,
     },
   });
   console.log(`${manifest.name} ${version}${args.beta ? "-beta" : ""} registered with ${controller}${body.message ? `. ${body.message}` : "."}`);
   if (body.warning) console.warn(`Warning: ${body.warning}`);
+}
+
+/**
+ * The notes for `version` in a CHANGELOG.md: the section under a heading naming it ("## 1.2.0", "## [1.2.0] - 2026-12-10",
+ * "## v1.2.0 (unreleased)"), up to the next heading of the same or a higher level. Its list items, one note each (or its
+ * lines, if it has no list). Empty when there is no such section.
+ */
+export function changelogNotes(text, version) {
+  const lines = String(text).split(/\r?\n/);
+  const esc = version.replace(/\./g, "\\.");
+  const head = new RegExp(`^(#{1,6})\\s*\\[?v?${esc}\\]?(?![\\d.])`);
+  const start = lines.findIndex((l) => head.test(l));
+  if (start < 0) return [];
+  const level = head.exec(lines[start])[1].length;
+  const body = [];
+  for (const l of lines.slice(start + 1)) {
+    const h = /^(#{1,6})\s/.exec(l);
+    if (h && h[1].length <= level) break;
+    body.push(l);
+  }
+  const items = [];
+  for (const l of body) {
+    const m = /^\s{0,3}[-*+]\s+(.*)$/.exec(l);
+    if (m) items.push(m[1].trim());
+    else if (items.length && /^\s{2,}\S/.test(l) && !/^#/.test(l.trim())) items[items.length - 1] += " " + l.trim();
+  }
+  const out = items.length ? items : body.map((l) => l.trim()).filter((l) => l && !/^#/.test(l));
+  return out.map((n) => n.slice(0, 500)).slice(0, 50);
 }

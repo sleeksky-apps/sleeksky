@@ -1,6 +1,6 @@
 {
   "name": "@sleeksky/create-app",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Start a new SleekSky app: npm create @sleeksky/app my-app",
   "type": "module",
   "bin": {

@@ -1,6 +1,6 @@
 {
   "name": "@sleeksky/sky",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "description": "The SKY binding for SleekSky apps: a client for the platform API, and a stand-in so the same app runs on its own.",
   "type": "module",
   "exports": {

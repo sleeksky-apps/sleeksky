@@ -176,6 +176,15 @@ export async function skyRelease(env) {
   return (await skyInfo(env))?.release ?? null;
 }
 
+/**
+ * Release notes for a "What's new" page: the releases this app has had, up to the version it runs, newest first.
+ * { version, releases: [{ version, label, beta, security, notes: string[], at, installed_at }] }. Releases newer than
+ * the running one (an update waiting) are in skyRelease(env).pending.
+ */
+export async function releaseNotes(env, { limit = 20 } = {}) {
+  return sky(env, `/api/app/releases?limit=${encodeURIComponent(limit)}`);
+}
+
 const toBase64 = (image) => {
   if (image === null) return null;
   const b = image instanceof Uint8Array ? image : new Uint8Array(image);
