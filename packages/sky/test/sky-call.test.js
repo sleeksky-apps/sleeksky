@@ -54,7 +54,7 @@ test("withSky: on the platform, a signed upsert reaches the handler", async () =
   const r = await callSkyUsers("https://x.sleeksky.app", "key-1", user, { reason: "provision", fetch: via(w, env) });
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { ok: true });
-  assert.deepEqual(seen, [["a1", { email: "owner@example.com", name: "Owner", platform_user_id: "7", role: "owner", team: null, reason: "provision" }]]);
+  assert.deepEqual(seen, [["a1", { email: "owner@example.com", name: "Owner", platform_user_id: "7", role: "owner", team: undefined, reason: "provision" }]]);
   const bad = await callSkyUsers("https://x.sleeksky.app", "other", user, { fetch: via(w, env) });
   assert.equal(bad.status, 401);
   assert.equal(seen.length, 1);

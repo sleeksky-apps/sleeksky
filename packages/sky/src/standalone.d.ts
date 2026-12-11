@@ -83,8 +83,8 @@ export interface McpSpec { consent?: string[]; api?: string }
 /** A person the platform tells the app about (POST /_sky/users). role is the platform role; the app maps it to its own. */
 export interface SkyUserUpsert {
   email: string; name: string; platform_user_id: string | null; role: "owner" | "admin" | "staff" | "member";
-  /** Their place on the account's team (null: not on it, or an older platform). Apply it with applyTeam. */
-  team: Team | null;
+  /** Their place on the account's team: null = not on it; undefined = an older platform (use role). Apply it with applyTeam. */
+  team?: Team | null;
   /** Why: "provision" (app set up), "agent" (before an agent call), "release", "resync", "dev". */
   reason: string | null;
 }

@@ -73,7 +73,8 @@ export function usersBody(b) {
   if (!ROLES.includes(u.role)) return `user.role must be one of ${ROLES.join(", ")}`;
   if (u.name != null && typeof u.name !== "string") return "user.name must be text";
   if (u.platform_user_id != null && typeof u.platform_user_id !== "string" && typeof u.platform_user_id !== "number") return "user.platform_user_id must be text";
-  const team = teamValue(b.team);
+  // undefined: an older platform that doesn't send team (use role); null: not on the team.
+  const team = b.team === undefined ? undefined : teamValue(b.team);
   if (typeof team === "string") return team;
   return {
     op: b.op, reason: b.reason ?? null, team,

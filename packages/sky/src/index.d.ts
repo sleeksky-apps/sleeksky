@@ -70,6 +70,10 @@ export interface SkyWho {
   owner: boolean;
   /** Platform staff, signing in for support. */
   staff: boolean;
+  /** The person's id on the platform (null off the platform). */
+  platform_user_id?: string | null;
+  /** Their place on the account's team: null for the app's own users; undefined from an older platform. */
+  team?: Team | null;
   /** The person's session: keep it as the sign-in cookie (skySignIn does). */
   session?: { value: string; expires_at: number };
 }

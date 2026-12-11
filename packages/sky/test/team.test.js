@@ -56,7 +56,8 @@ test("mayChangeRole", () => {
 test("usersBody: ops", () => {
   const u = { email: "a@b.co", role: "member", platform_user_id: "7" };
   assert.deepEqual(usersBody({ op: "upsert", user: u, team: T("member") }).team, T("member"));
-  assert.equal(usersBody({ op: "upsert", user: u }).team, null);
+  assert.equal(usersBody({ op: "upsert", user: u }).team, undefined);
+  assert.equal(usersBody({ op: "upsert", user: u, team: null }).team, null);
   assert.equal(typeof usersBody({ op: "upsert", user: u, team: { account_role: "x" } }), "string");
   assert.deepEqual(usersBody({ op: "team_left", platform_user_id: 7, email: "A@B.co", reason: "removed" }),
     { op: "team_left", reason: "removed", team: null, user: { platform_user_id: "7", email: "a@b.co" } });
