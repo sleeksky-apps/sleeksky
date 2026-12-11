@@ -9,6 +9,11 @@ export interface SkyInfo {
   services: string[];
   allowance: { total: number; spent: number; left: number } | null;
   storage: "ok" | "warn" | "over";
+  /**
+   * Where coworkers are added: the console's Team page with this app picked (add `&add=<email>` to fill in the form).
+   * Only account owners and admins can add to the team; an app adds only its own users (customers, guests). null off the platform.
+   */
+  console?: { team: string } | null;
   ttl: number;
   /** What the platform runs for the app ("domains", "edge_cache", "billing"); [] when running on its own. */
   managed?: string[];

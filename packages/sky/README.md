@@ -73,6 +73,8 @@ team: null                                                          // your app'
 team: { account_role: "owner" | "admin" | "member", access: true, initial_role: "editor" | null }
 ```
 
+**Coworkers are added in the console, not in your app.** Only the account's owners and admins add people to the team, on the console's Team page. Where your app has an "Add person" for staff, make it a link to `skyInfo(env).console.team` (add `&add=<email>` to fill in the form), shown to team owners and admins (`team.account_role`), with "Ask an account admin to add them" for anyone else. Your app still adds its own users (customers, patients, guests), with roles that aren't staff roles.
+
 Roles are yours. The platform only says where a team member starts: `initial_role` (picked in the console from your roles) or, when it's null ("Let the app decide"), your mapping. After that your app owns the role; keep a `from_team` flag so you can drop it when they leave the team. `applyTeam` does the bookkeeping:
 
 ```js
