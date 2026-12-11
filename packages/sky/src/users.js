@@ -97,7 +97,7 @@ export const needsRenewal = (c, now = Date.now()) => c.kind === "session" && c.e
 const RANK = { none: 0, optional: 1, required: 2 };
 export const TOKEN_KINDS = ["session", "mcp", "job"];
 export const USER_DEFAULTS = {
-  "init": { mode: "none" }, "auth.token": { mode: "none" }, "auth.signout": { mode: "required", tokens: ["session"] },
+  "init": { mode: "none" }, "usage": { mode: "optional" }, "auth.token": { mode: "none" }, "auth.signout": { mode: "required", tokens: ["session"] },
   "jobs.token": { mode: "required" }, "signins.remove": { mode: "none" },
   "mail.send": { mode: "optional" }, "mail.conversation.send": { mode: "optional" }, "mail.signin_code": { mode: "none" },
   "connections.start": { mode: "optional" }, "connections.list": { mode: "optional" }, "connections.get": { mode: "optional" },
@@ -113,7 +113,7 @@ export function interfaceOf(host, method, path) {
   if (host !== "sky") return null;
   const m = String(method).toUpperCase();
   const exact = {
-    "/auth/token": "auth.token", "/auth/signout": "auth.signout", "/api/app/init": "init", "/api/app/jobs/token": "jobs.token",
+    "/auth/token": "auth.token", "/auth/signout": "auth.signout", "/api/app/init": "init", "/api/app/usage": "usage", "/api/app/jobs/token": "jobs.token",
     "/api/app/signins/remove": "signins.remove", "/api/app/mail/send": "mail.send", "/api/app/mail/conversation/send": "mail.conversation.send",
     "/api/app/mail/signin-code": "mail.signin_code", "/api/app/connections/start": "connections.start", "/api/app/connections": "connections.list",
     "/api/app/mcp/connections": "mcp.connections.list", "/api/app/analytics/sql": "analytics.sql", "/api/app/cache/invalidate": "cache.invalidate",

@@ -173,5 +173,17 @@ export function rolesChanged(env: any): Promise<{ ok: boolean }>;
 
 /** One release as releaseNotes gives it. installed_at: when this app moved to it (only for the version it runs). */
 export interface ReleaseNote { version: string; label: string; beta: boolean; security: boolean; notes: string[]; at: number; installed_at: number | null }
+export interface UsageRow { cost: number; calls: number; tokensIn: number; tokensOut: number; unpriced: number }
+/** What the app has cost (US dollars, as charged): this month, last month, all time; this month by feature, model and person; 30 days. */
+export interface SkyUsage {
+  month: number; monthCalls: number; lastMonth: number; all: number;
+  byFeature: (UsageRow & { feature: string; name: string })[];
+  byModel: (UsageRow & { model: string })[];
+  /** user: the platform user id (the email off the platform); 0 for "the app itself". */
+  byPerson: { user: number | string; name: string; email: string | null; cost: number; calls: number }[];
+  daily: { day: number; cost: number }[];
+}
+export function skyUsage(env: any, opts?: { as?: Request | string | null }): Promise<SkyUsage>;
+
 /** Release notes for a "What's new" page: releases up to the running version, newest first. */
 export function releaseNotes(env: any, opts?: { limit?: number }): Promise<{ version: string | null; releases: ReleaseNote[] }>;

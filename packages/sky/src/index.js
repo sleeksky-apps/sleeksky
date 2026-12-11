@@ -185,6 +185,16 @@ export async function releaseNotes(env, { limit = 20 } = {}) {
   return sky(env, `/api/app/releases?limit=${encodeURIComponent(limit)}`);
 }
 
+/**
+ * What this app has cost the account for AI, SEO data, texts and calls (what the account is charged), as the console's
+ * Usage shows it: { month, monthCalls, lastMonth, all, byFeature, byModel, byPerson, daily }. byPerson is this month per
+ * person, for calls the app made as them, plus "the app itself" (user 0) for the rest. Called as a member (`as`), only
+ * their own row. Running on its own, the stand-in meters the calls it passes on (sky_usage in env.DB).
+ */
+export async function skyUsage(env, { as } = {}) {
+  return sky(env, "/api/app/usage", { as });
+}
+
 const toBase64 = (image) => {
   if (image === null) return null;
   const b = image instanceof Uint8Array ? image : new Uint8Array(image);

@@ -25,6 +25,7 @@ import { DEV_SECRET, MCP_STANDIN, devSignin, isLocal, isOwner, secretOf, sign, v
 import { mcpStandin } from "./mcp-standin.js";
 import { wrapShared } from "./shared-local.js";
 import { vectorsLocal } from "./vectors-local.js";
+import { meterResponse, usageLocal } from "./usage-local.js";
 import { callSkyUsers, serveRoles, serveUsers, skyCallKey } from "./sky-call.js";
 export { signSkyCall, verifySkyCall, skyCallKey, callSkyUsers, SIGNATURE_HEADER } from "./sky-call.js";
 export { applyTeam, mayChangeRole, rolesAnswer, startingRole, teamValue } from "./team.js";
@@ -253,7 +254,15 @@ async function handle(req, env, options) {
     const body = await req.arrayBuffer();
     if (body.byteLength > MAX_BODY) throw new HttpError("Request body too large.", 413);
     // Whatever key the app sent is dropped, as on the platform.
-    return fetch(req.url, { method: m, headers: { authorization: auth, "content-type": req.headers.get("content-type") || "application/json" }, body: svc.body ? svc.body(sub, body) : body });
+    const res = await fetch(req.url, { method: m, headers: { authorization: auth, "content-type": req.headers.get("content-type") || "application/json" }, body: svc.body ? svc.body(sub, body) : body });
+    // Metered like the platform's gateway, so GET /api/app/usage has something to report.
+    if (svc.name === "dataforseo" || sub === "chat/completions" || sub === "embeddings") {
+      let model = "";
+      if (svc.name === "dataforseo") model = "seo-data/" + sub.replace(/\/live.*$/, "").split("/").pop();
+      else try { model = JSON.parse(new TextDecoder().decode(body)).model || ""; } catch { /* not JSON */ }
+      return meterResponse(env.DB, svc.name, model, res, caller);
+    }
+    return res;
   }
   if (url.hostname !== "sky") throw new HttpError("That service isn't available through SKY.", 404);
 
@@ -394,6 +403,8 @@ async function handle(req, env, options) {
   // Nothing to do off the platform: there's no edge cache, and no "Your apps" list to take the app off or show it on.
   if ((path === "/api/app/cache/invalidate" || path === "/api/app/signins/remove" || path === "/api/app/icon" || path === "/api/app/preview") && m === "POST") return json({ ok: true });
   // Release notes off the platform: there are no releases yet (publishing makes them).
+  // What the app has cost, from the stand-in's own meter (sky_usage in env.DB): the platform's report, without its markup.
+  if (path === "/api/app/usage" && m === "GET") return json(await usageLocal(env.DB, caller));
   if (path === "/api/app/releases" && m === "GET") return json({ version: null, releases: [] });
   // The team off the platform: the owners (OWNER_EMAILS). The allow list and role changes have nothing to do here.
   if (path === "/api/app/team" && m === "GET")
