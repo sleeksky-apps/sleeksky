@@ -244,6 +244,7 @@ platform's part when the app runs on its own (see **MCP** below). See the platfo
 |---|---|
 | `GET https://sky/api/app/init` | `app` from `APP_NAME` (id `local`, or `SKY_APP_ID`); `services` = those with keys; `allowance: null`; `storage: "ok"`; `managed: []`; `mail` = `MAIL_FROM` and `*@MAIL_CONVERSATION_DOMAIN` (or `null`); `ttl: 30`, so a newly saved key shows up soon (`forgetSkyInfo()` for at once) |
 | `GET https://sky/api/app/usage` | From the stand-in's own meter: every OpenRouter and DataForSEO call it passes on is recorded in a `sky_usage` table of `env.DB` (with the person, when the app called as someone), at the providers' own prices |
+| `GET https://sky/api/app/billing`, `POST …/billing/auto-topup` | Not offered: there's no usage balance on its own (`404`). On the platform they give the account's balance and top-up settings, and let an owner turn top-ups on (docs/sky-users.md, `billing`) |
 | `https://openrouter.ai/api/v1/…`, `https://api.dataforseo.com/v3/…` | The same endpoints the platform offers, with your keys; no key → `503`. Chat completions report their usage, as on the platform |
 | `POST https://sky/auth/token` | Swaps a code from the sign-in page below; the answer carries a `session` |
 | `POST https://sky/auth/signout`, `POST https://sky/api/app/jobs/token` | As on the platform. User tokens are signed with a key derived from `SKY_SECRET` (the development secret with `DEV_SIGNIN=1`), and modes come from `createSky({ users: manifest.sky?.users })`. Nothing is stored, so a signed-out session stays valid until it expires |
