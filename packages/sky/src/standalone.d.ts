@@ -97,7 +97,15 @@ export interface SkyUsersHandler {
   remove?(env: any, user: SkyUserLeft): { ok: boolean; error?: string } | void | Promise<{ ok: boolean; error?: string } | void>;
 }
 export interface SkyUserLeft { platform_user_id: string; email: string | null; reason: string | null }
-export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string; mcp?: McpSpec; r2?: { binding: string; scope?: string; access?: string }[]; package?: string; users?: SkyUsersHandler; roles?: Roles }): ExportedHandler<any>;
+/** sleeksky.json's `email`: with a conversational endpoint, the local console delivers mail to it. */
+export interface EmailSpec { transactional?: boolean; conversational?: { endpoint: string } }
+/** sleeksky.json's `phone`: with an endpoint, the local console delivers texts and call events to it. */
+export interface PhoneSpec { sms?: boolean; voice?: boolean; endpoint?: string; [k: string]: unknown }
+/**
+ * Wrap the app's default export. Locally (DEV_SIGNIN=1 or SKY_LOCAL=1) it also serves the local console at
+ * /_sky/local: pass email and phone (sleeksky.json's) so it can send the app mail, texts and call events.
+ */
+export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string; mcp?: McpSpec; r2?: { binding: string; scope?: string; access?: string }[]; package?: string; users?: SkyUsersHandler; roles?: Roles; email?: EmailSpec | null; phone?: PhoneSpec | null }): ExportedHandler<any>;
 export { applyTeam, mayChangeRole, rolesAnswer, startingRole, teamValue } from "./index";
 import type { Team, Roles } from "./index";
 export { signSkyCall, verifySkyCall, SIGNATURE_HEADER } from "./index";

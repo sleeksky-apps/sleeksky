@@ -26,7 +26,11 @@ import { mcpStandin } from "./mcp-standin.js";
 import { wrapShared } from "./shared-local.js";
 import { vectorsLocal } from "./vectors-local.js";
 import { meterResponse, usageLocal } from "./usage-local.js";
-import { callSkyUsers, serveRoles, serveUsers, skyCallKey } from "./sky-call.js";
+import { SIGNATURE_HEADER, callSkyUsers, serveRoles, serveUsers, signSkyCall, skyCallKey } from "./sky-call.js";
+import {
+  ALLOWANCE_USED, LOCAL_MAIL_DOMAIN, LOCAL_PATH, LocalError, consoleUrl, convDomain, localAllowance, localApi, localConsole, localMode,
+  outOfCredit, recordMail, teamOf,
+} from "./local.js";
 export { signSkyCall, verifySkyCall, skyCallKey, callSkyUsers, SIGNATURE_HEADER } from "./sky-call.js";
 export { applyTeam, mayChangeRole, rolesAnswer, startingRole, teamValue } from "./team.js";
 import {
@@ -124,7 +128,7 @@ async function defaultMail(env, msg) {
     return;
   }
   if (msg.local) {
-    console.log(`[sky] email${msg.from ? ` from ${msg.from}` : ""} to ${msg.to}: ${msg.subject}\n${msg.text}`);
+    console.log(`[sky] email${msg.from ? ` from ${msg.from}` : ""} to ${msg.to}: ${msg.subject}\n${msg.text}${localMode(env) ? `\n(see it in the local console: ${consoleUrl(env, "email")})` : ""}`);
     return;
   }
   throw new HttpError("This app can't send email: set RESEND_API_KEY and MAIL_FROM, or pass mail() to createSky.", 503);
@@ -247,6 +251,8 @@ async function handle(req, env, options) {
   // Platform services at their own URLs, with the app's own keys.
   const svc = SERVICES[url.hostname];
   if (svc) {
+    // The local console's usage balance: at $0, paid calls are refused as on the platform.
+    if (localMode(env) && (await outOfCredit(env))) throw new HttpError(ALLOWANCE_USED, 402);
     const sub = path.startsWith(svc.prefix) ? path.slice(svc.prefix.length) : null;
     if (sub === null || !svc.allow(m, sub)) throw new HttpError(`That ${svc.name} endpoint isn't available.`, 404);
     const auth = svc.auth(await keysOf());
@@ -273,10 +279,16 @@ async function handle(req, env, options) {
     return json({
       app: { id: env.SKY_APP_ID || "local", name: options.name || env.APP_NAME || "My app", subdomain: null, product: null, account: null },
       // A short ttl: answering is local and cheap, and a key saved in the app's settings should show up soon.
-      services, allowance: null, storage: "ok", managed: [], ttl: 30,
+      services, allowance: localMode(env) ? await localAllowance(env) : null, storage: "ok", managed: [], ttl: 30,
       users: userSettings(options.users), user_token_key: (await signingKey(userSecret(env))).publicKey,
-      // Where the app's mail comes from here (the platform names its own addresses; null: not set up).
-      mail: { transactional: env.MAIL_FROM || null, conversational: env.MAIL_CONVERSATION_DOMAIN ? `*@${env.MAIL_CONVERSATION_DOMAIN}` : null },
+      // Where the app's mail comes from here (the platform names its own addresses; null: not set up). Locally, the
+      // local console catches it, so both are there: noreply@inbox.localhost and *@inbox.localhost unless set.
+      mail: {
+        transactional: env.MAIL_FROM || (localMode(env) ? `noreply@${LOCAL_MAIL_DOMAIN}` : null),
+        conversational: convDomain(env) ? `*@${convDomain(env)}` : null,
+      },
+      // Where coworkers are added: the local console's Team tab.
+      ...(localMode(env) ? { console: { team: consoleUrl(env, "team") } } : {}),
     });
   }
 
@@ -289,8 +301,10 @@ async function handle(req, env, options) {
     const p = secret && (await verify(secret, b.code, "auth"));
     if (!p || p.redirect !== redirect) throw new HttpError("That sign-in code isn't valid, or has expired. Please sign in again.", 400);
     const session = await mintUser(env, { email: p.email, name: p.name, owner: !!p.owner }, { kind: "session", sid: "local", ttl: SESSION_TTL });
-    // Off the platform the owners (OWNER_EMAILS) are the team; everyone else is the app's own user.
-    const team = p.owner ? { account_role: "owner", access: true, initial_role: null } : null;
+    // Off the platform the owners (OWNER_EMAILS) are the team; everyone else is the app's own user. Locally, the people
+    // added in the local console's Team tab have the place it gives them.
+    const placed = localMode(env) ? await teamOf(env, p.email) : undefined;
+    const team = placed !== undefined ? placed : p.owner ? { account_role: "owner", access: true, initial_role: null } : null;
     return json({ email: p.email, name: p.name ?? null, platform_user_id: null, team, owner: !!p.owner, staff: false, session: { value: session.token, expires_at: session.expires_at } });
   }
 
@@ -313,10 +327,12 @@ async function handle(req, env, options) {
     if (!EMAIL_RE.test(email) || !/^\d{6}$/.test(code)) throw new HttpError("email and a 6-digit code are required");
     if (!mailAllowed(email)) throw new HttpError("Too many codes for that email. Wait a few minutes and try again.", 429);
     const site = String(b.siteName || options.name || env.APP_NAME || "this app").replace(/[\r\n]+/g, " ").slice(0, 80);
-    await (options.mail ?? defaultMail)(env, {
-      to: email, subject: `${code} is your sign-in code for ${site}`, local: env.DEV_SIGNIN === "1",
+    const msg = {
+      to: email, subject: `${code} is your sign-in code for ${site}`, local: localMode(env), kind: "signin",
       text: `Your code to sign in to ${site} is:\n\n${code}\n\nIt works for 10 minutes. If you didn't ask for it, you can ignore this email.`,
-    });
+    };
+    if (localMode(env)) await recordMail(env, { ...msg, fromName: site });
+    await (options.mail ?? defaultMail)(env, msg);
     return json({ ok: true });
   }
 
@@ -329,10 +345,10 @@ async function handle(req, env, options) {
     const replyTo = b.replyTo ? String(b.replyTo).trim().toLowerCase() : "";
     if (replyTo && !EMAIL_RE.test(replyTo)) throw new HttpError("replyTo isn't a valid email address");
     if (!msg.to.every(mailAllowed)) throw new HttpError("Too many emails to that address. Wait a few minutes and try again.", 429);
-    await (options.mail ?? defaultMail)(env, {
-      ...msg, kind: "transactional", replyTo, fromName: msg.fromName || options.name || env.APP_NAME || "", local: env.DEV_SIGNIN === "1",
-    });
-    return json({ ok: true, from: env.MAIL_FROM || null });
+    const out = { ...msg, kind: "transactional", replyTo, fromName: msg.fromName || options.name || env.APP_NAME || "", local: localMode(env) };
+    if (localMode(env)) await recordMail(env, out);
+    await (options.mail ?? defaultMail)(env, out);
+    return json({ ok: true, from: env.MAIL_FROM || (localMode(env) ? `noreply@${LOCAL_MAIL_DOMAIN}` : null) });
   }
 
   if (path === "/api/app/mail/conversation/send" && m === "POST") {
@@ -351,13 +367,16 @@ async function handle(req, env, options) {
       if (refs.length > 50 || refs.some((r) => !MSG_ID.test(r))) throw new HttpError("references must be up to 50 Message-IDs like <id@host>");
       if (refs.length) headers.References = refs.join(" ");
     }
-    // Without MAIL_CONVERSATION_DOMAIN it still sends (from MAIL_FROM), but replies can't come back to the app.
-    const from = env.MAIL_CONVERSATION_DOMAIN ? `${local}@${env.MAIL_CONVERSATION_DOMAIN}` : env.MAIL_FROM || null;
+    // Without MAIL_CONVERSATION_DOMAIN it still sends (from MAIL_FROM), but replies can't come back to the app. Locally
+    // the domain is inbox.localhost, and replies come back from the local console.
+    const from = convDomain(env) ? `${local}@${convDomain(env)}` : env.MAIL_FROM || null;
     if (!msg.to.every(mailAllowed)) throw new HttpError("Too many emails to that address. Wait a few minutes and try again.", 429);
-    await (options.mail ?? defaultMail)(env, {
+    const out = {
       ...msg, kind: "conversational", ...(from ? { from } : {}), ...(Object.keys(headers).length ? { headers } : {}),
-      fromName: msg.fromName || options.name || env.APP_NAME || "", local: env.DEV_SIGNIN === "1",
-    });
+      fromName: msg.fromName || options.name || env.APP_NAME || "", local: localMode(env),
+    };
+    if (localMode(env)) await recordMail(env, out);
+    await (options.mail ?? defaultMail)(env, out);
     return json({ ok: true, from });
   }
 
@@ -376,7 +395,8 @@ async function handle(req, env, options) {
   if (path === "/_standalone/mail" && m === "POST") {
     const b = await readJson(req);
     if (!mailAllowed(b.to)) throw new HttpError("Too many emails to that address. Wait a few minutes and try again.", 429);
-    await (options.mail ?? defaultMail)(env, { to: b.to, subject: b.subject, text: b.text, local: !!b.local });
+    if (localMode(env)) await recordMail(env, { to: b.to, subject: b.subject, text: b.text, kind: "signin", fromName: options.name || env.APP_NAME || "" });
+    await (options.mail ?? defaultMail)(env, { to: b.to, subject: b.subject, text: b.text, local: !!b.local || localMode(env) });
     return json({ ok: true });
   }
 
@@ -399,6 +419,9 @@ async function handle(req, env, options) {
 
   // Agent apps (docs/mcp-client.md): the person's other apps, and their MCP servers called as them.
   if (path.startsWith("/api/app/agent/")) return agentApi(req, env, options, path, caller);
+
+  // Locally: phone numbers, texts, calls, domains, billing and the team, from the local console's state (local.js).
+  if (localMode(env)) { const r = await localApi(req, env, path, caller, readJson); if (r) return r; }
 
   // Nothing to do off the platform: there's no edge cache, and no "Your apps" list to take the app off or show it on.
   if ((path === "/api/app/cache/invalidate" || path === "/api/app/signins/remove" || path === "/api/app/icon" || path === "/api/app/preview") && m === "POST") return json({ ok: true });
@@ -460,7 +483,7 @@ export function createSky(options = {}) {
         const res = await handle(req, this.env, options);
         return await renewIfDue(this.env, req, res);
       } catch (e) {
-        if (e instanceof HttpError) return json({ error: e.message, ...(e.code ? { code: e.code } : {}), ...(e.action ? { action: e.action } : {}) }, e.status);
+        if (e instanceof HttpError || e instanceof LocalError) return json({ error: e.message, ...(e.code ? { code: e.code } : {}), ...(e.action ? { action: e.action } : {}) }, e.status);
         if (e instanceof ConnError) return json({ error: e.message, ...(e.action ? { action: e.action } : {}) }, e.status);
         console.error(`[sky] ${req.method} ${req.url}: ${e?.stack || e}`);
         return json({ error: "Something went wrong. Please try again." }, 500);
@@ -594,6 +617,12 @@ ${dev ? '<p class="note">Development sign-in (DEV_SIGNIN=1 on a local address): 
  */
 const derived = new Map();
 async function withSecrets(env, secrets, local) {
+  // SKY_CALL_KEY, which the platform sets on every app: apps check the platform's calls into /_sky/* with it
+  // (verifySkyCall(env.SKY_CALL_KEY, …)), and the local console signs what it sends with it.
+  if (!env.SKY_CALL_KEY && !env.APP_ID) {
+    const key = await skyCallKey(env, local);
+    if (key) env = { ...env, SKY_CALL_KEY: key };
+  }
   const missing = secrets.filter((s) => s && s.kind === "random" && s.name && !env[s.name]);
   if (!missing.length) return env;
   const base = env.SKY_SECRET || (local && env.DEV_SIGNIN === "1" ? DEV_SECRET : null);
@@ -636,12 +665,48 @@ const everyMinutes = (every) => {
  *   Ops: upsert (with `team`), team_left (users.teamLeft) and remove (users.remove); a missing handler answers 501.
  * - With `roles` ({ list: [{ id, name, description, top? }], fromPlatform?(team) }), it serves GET /_sky/roles (signed),
  *   which the platform's console shows when adding someone to the team. team.js applies them (applyTeam).
- * Options: { schedules, secrets, name, mcp, users, roles } (name: shown on the sign-in page; default APP_NAME).
+ * - Locally (DEV_SIGNIN=1 or SKY_LOCAL=1, on a local address), the local console at /_sky/local (local.js): the mail and
+ *   texts the app sent, and the platform's side to play: mail in (to `email`'s conversational endpoint), texts and call
+ *   events (to `phone`'s endpoint), domains, numbers, the team (POST /_sky/users), schedules and the usage balance.
+ *   Pass sleeksky.json's `email` and `phone` for mail and phone events to reach the app.
+ * - Off the platform, env.SKY_CALL_KEY is set when it isn't (derived from SKY_SECRET, or the development secret), as
+ *   the platform sets it, so the app can check signed calls into /_sky/* the same way.
+ * Options: { schedules, secrets, name, mcp, users, roles, email, phone } (name: shown on the sign-in page; default APP_NAME).
  * On the platform (APP_ID set) the app's handlers are called unchanged.
  */
-export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [], package: pkg, users, roles } = {}) {
+export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [], package: pkg, users, roles, email, phone } = {}) {
   // Shared folders (resources.r2 with a scope) on local buckets, with the platform's rules (shared-local.js).
   const local = (env) => wrapShared(env, r2, pkg || "local");
+  // The env the app gets off the platform: random secrets, SKY_CALL_KEY and CONSOLE_URL filled in.
+  const prepared = async (env, url) => {
+    env = await withSecrets(env, secrets, isLocal(url));
+    return env.CONSOLE_URL ? env : { ...env, CONSOLE_URL: url.origin + CONSOLE };
+  };
+  // The local console's calls into the app, made the way the platform makes them (local.js).
+  const consoleHooks = (req, env, url, ctx) => {
+    const timed = async (fn) => {
+      const t = Date.now();
+      try {
+        const res = await fn();
+        return { status: res.status, text: await res.text(), ms: Date.now() - t };
+      } catch (e) {
+        return { status: 500, text: `The app threw: ${e?.stack || e}`, ms: Date.now() - t };
+      }
+    };
+    return {
+      name: name || env.APP_NAME || "this app", email, phone, schedules, roles, users,
+      deliver: (path, body, method = "POST") => timed(async () => {
+        const key = await skyCallKey(env, true);
+        const headers = { "content-type": "application/json" };
+        if (key) headers[SIGNATURE_HEADER] = await signSkyCall(key, { method, path, body });
+        const r = new Request(url.origin + path, { method, headers, ...(method === "GET" ? {} : { body }) });
+        if (path === USERS_PATH) return serveUsers(r, env, users, key);
+        if (path === ROLES_PATH) return serveRoles(r, roles, key);
+        return app.fetch(r, local(await prepared(env, url)), ctx);
+      }),
+      run: (path) => timed(async () => app.fetch(new Request(url.origin + path, { method: "POST" }), local(await prepared(env, url)), ctx)),
+    };
+  };
   const wrapped = {
     async fetch(req, env, ctx) {
       const url = new URL(req.url);
@@ -659,8 +724,7 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [],
         const r = await mcpStandin(req, env, url, { mcp, secret: secretOf(env, devSignin(env, url)), name: name || env.APP_NAME || "this app", consolePath: CONSOLE });
         if (r instanceof Response) return r;
         if (r) {
-          env = await withSecrets(env, secrets, isLocal(url));
-          if (!env.CONSOLE_URL) env = { ...env, CONSOLE_URL: url.origin + CONSOLE };
+          env = await prepared(env, url);
           return withRenewal(r.req, await app.fetch(r.req, local({ ...env, [MCP_STANDIN]: true }), ctx));
         }
       }
@@ -673,10 +737,12 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [],
           });
         }
         if (url.pathname.startsWith(`${CONSOLE}/`)) return console_(req, env, url, name || env.APP_NAME || "this app");
+        // The local console: development only, on a local address.
+        if ((url.pathname === LOCAL_PATH || url.pathname.startsWith(`${LOCAL_PATH}/`)) && localMode(env) && isLocal(url))
+          return localConsole(req, env, url, consoleHooks(req, env, url, ctx));
         return new Response("Not found", { status: 404 });
       }
-      env = await withSecrets(env, secrets, isLocal(url));
-      if (!env.CONSOLE_URL) env = { ...env, CONSOLE_URL: url.origin + CONSOLE };
+      env = await prepared(env, url);
       return withRenewal(req, await app.fetch(req, local(env), ctx));
     },
     async scheduled(controller, env, ctx) {

@@ -25,7 +25,7 @@ import { withSky } from "@sleeksky/sky/standalone";
 import manifest from "../sleeksky.json";
 
 export { Sky } from "@sleeksky/sky/standalone";
-export default withSky(app, { schedules: manifest.schedules, name: manifest.name });
+export default withSky(app, { schedules: manifest.schedules, email: manifest.email, phone: manifest.phone, name: manifest.name });
 ```
 
 ```jsonc
@@ -242,9 +242,10 @@ platform's part when the app runs on its own (see **MCP** below). See the platfo
 
 | SKY call | Running on its own |
 |---|---|
-| `GET https://sky/api/app/init` | `app` from `APP_NAME` (id `local`, or `SKY_APP_ID`); `services` = those with keys; `allowance: null`; `storage: "ok"`; `managed: []`; `mail` = `MAIL_FROM` and `*@MAIL_CONVERSATION_DOMAIN` (or `null`); `ttl: 30`, so a newly saved key shows up soon (`forgetSkyInfo()` for at once) |
+| `GET https://sky/api/app/init` | `app` from `APP_NAME` (id `local`, or `SKY_APP_ID`); `services` = those with keys; `allowance: null` (locally, from the local console's balance); `storage: "ok"`; `managed: []`; `mail` = `MAIL_FROM` and `*@MAIL_CONVERSATION_DOMAIN` (or `null`; locally `noreply@inbox.localhost` and `*@inbox.localhost` when unset); locally `console.team` is the local console's Team tab; `ttl: 30`, so a newly saved key shows up soon (`forgetSkyInfo()` for at once) |
 | `GET https://sky/api/app/usage` | From the stand-in's own meter: every OpenRouter and DataForSEO call it passes on is recorded in a `sky_usage` table of `env.DB` (with the person, when the app called as someone), at the providers' own prices |
-| `GET https://sky/api/app/billing`, `POST …/billing/auto-topup` | Not offered: there's no usage balance on its own (`404`). On the platform they give the account's balance and top-up settings, and let an owner turn top-ups on (docs/sky-users.md, `billing`) |
+| `GET https://sky/api/app/billing`, `POST …/billing/auto-topup` | Locally: the local console's balance, card and top-up settings, with the platform's answers (`401`/`403` unless an owner calls as themselves, `409 no_card`, `402 card_declined`, `result: "charged"` or `"enough"`). Deployed on its own: not offered (`404`) |
+| `https://sky/api/app/phone/…` | Locally: the local console's numbers (one to start, `+15555550100`, texting approved), with the platform's checks: `sms` (`201 {id, status, segments, priceCents: 0}`; `409` for a number not approved or a person who replied STOP, `402` without a card or balance), `call` (click-to-call, `ringing` until the console says how it ended; not `browser`), `calls/<id>`, `calls/<id>/record` and `calls/<id>/recording` (a WAV). Buying and releasing: `410`, as on the platform. Deployed on its own: `404` |
 | `https://openrouter.ai/api/v1/…`, `https://api.dataforseo.com/v3/…` | The same endpoints the platform offers, with your keys; no key → `503`. Chat completions report their usage, as on the platform |
 | `POST https://sky/auth/token` | Swaps a code from the sign-in page below; the answer carries a `session` |
 | `POST https://sky/auth/signout`, `POST https://sky/api/app/jobs/token` | As on the platform. User tokens are signed with a key derived from `SKY_SECRET` (the development secret with `DEV_SIGNIN=1`), and modes come from `createSky({ users: manifest.sky?.users })`. Nothing is stored, so a signed-out session stays valid until it expires |
@@ -256,7 +257,35 @@ platform's part when the app runs on its own (see **MCP** below). See the platfo
 | `https://sky/api/app/agent/apps`, `…/agent/mcp/<app>[/<key>]` | For agent apps (`mcp_client`): the apps named in `SKY_AGENT_APPS` (or `createSky({ agentApps })`), each called at its own `<url>/_mcp` as the person, through that app's stand-in. See **Agent apps** below |
 | `cache/invalidate`, `signins/remove` | `200`, nothing to do |
 | `GET https://sky/api/app/slugs`, `PUT https://sky/api/app/slugs` | Extra address slugs, as on the platform: `PUT {slugs: string[]}` replaces the set (same rules: 3–20 lowercase letters and numbers, at most one dash, not all digits, not reserved, up to 25; `400` otherwise). Answers `{slugs, base, address}` with `base` = `<SKY_APP_ID or local>.<PLATFORM_DOMAIN or localhost>` and `address` = `<APP_SUBDOMAIN or id>.<same>`. Kept in memory (lost on restart); nothing routes on them locally |
-| `domains` | `501`: set up domains in your own Cloudflare account |
+| `GET https://sky/api/app/domains`, `…/mail-domains` | Locally: the local console's domains and their states (`pending`, `certificate`, `active`, `problem`, `moved`), `address` the app's own host; mail domains with `address` = `support@inbox.localhost`. Changes: `410`, as on the platform. Deployed on its own: `501`, set up domains in your own Cloudflare account |
+| `GET https://sky/api/app/team` | `OWNER_EMAILS` as owners, plus (locally) the people added in the local console |
+
+## The local console: mail, texts, calls, domains, team, schedules and billing
+
+Running locally (`DEV_SIGNIN=1`, or `SKY_LOCAL=1`, on a local address, with `APP_URL` unset or local), `withSky` serves a console at
+**`http://localhost:8787/_sky/local`**, where you see what the app sent and play the platform's side, so none of this
+needs deploying to try:
+
+| Tab | What it does |
+|---|---|
+| Email | Every email the app sends (transactional, conversational, sign-in codes and links), with its HTML rendered and links that work. **Send an email to the app**, or **Reply** to one it sent (`In-Reply-To` and `References` set): it reaches `email.conversational.endpoint` parsed and signed exactly as the platform delivers it (`{to, local, from, dmarc, header_from, reply_to, cc, subject, message_id, in_reply_to, references, date, text, html, attachments}`), with the `dmarc` you pick. Mail to `<anything>@inbox.localhost` (or `MAIL_CONVERSATION_DOMAIN`) or to an active mail domain reaches the app; anything else bounces |
+| Texts | The app's texts as threads; text the app from a test number (`sms.received` to `phone.endpoint`), STOP/START/HELP (opt-outs then refuse the app's texts, as on the platform), mark a sent text delivered or failed (`sms.status`) |
+| Calls | Click-to-calls the app placed, ringing until you say how they ended (`call.completed`; with recording consent, then `call.recording`); calls to the app's number: answered, missed, or a voicemail (`voicemail`, with a playable recording) |
+| Numbers | The app's numbers: add, remove, texting approval (`approved`, `pending`, `rejected`, `needs_details`), can text, can call, voicemail, forwarding |
+| Domains | Web and mail domains and their states. Browsers send any `*.localhost` name to your computer, so `studio52.localhost` opens the app with that hostname, as a custom domain does on the platform |
+| Team | `OWNER_EMAILS` and the people you add, with account role, access and starting role: each change is a signed `POST /_sky/users` (upsert, `team_left`, `remove`), `GET /api/app/team` lists them, and signing in with their email gives them that place on the team |
+| Schedules | The manifest's schedules, with **Run now** |
+| Billing | The usage balance, card, automatic top-ups and a declining card. At $0, AI and SEO calls, texts and calls get `402`, as on the platform |
+| Log | Every call the console made into the app, what it sent and what the app answered |
+
+Pass `email: manifest.email` and `phone: manifest.phone` to `withSky` so mail and phone events reach the app's
+endpoints. What the console sends is signed with `x-sky-signature`, and `withSky` sets `env.SKY_CALL_KEY` off the
+platform (derived from `SKY_SECRET`, or the development secret) the way the platform sets it, so
+`verifySkyCall(env.SKY_CALL_KEY, …)` checks it in both places. It all keeps state in a `sky_local` table of `env.DB`
+(in memory without one), so it outlasts restarts. The console is never served on the platform or on a non-local
+address, and its actions need an `x-local-console` header, so no other site can drive it. Prices are `0` and nothing
+is sent to a carrier or a mail server (except mail through Resend when `RESEND_API_KEY` and `MAIL_FROM` are set: it's
+recorded in the console too).
 
 **Sign-in.** `withSky` sets `CONSOLE_URL` to the app's own `/_sky/console` when it isn't set, so the app's platform
 sign-in works unchanged: build the URL as `` `${env.CONSOLE_URL}/auth` `` (not `new URL("/auth", CONSOLE_URL)`). The
