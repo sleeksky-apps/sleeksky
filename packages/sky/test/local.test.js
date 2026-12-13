@@ -213,3 +213,28 @@ test("withSky gives the app SKY_CALL_KEY off the platform, and not on it", async
   assert.equal(seen[2], "platform");
   assert.equal(seen[3], undefined);
 });
+
+test("local mail: dev@localhost can get mail and be the reply-to; off local mode it can't", async () => {
+  const env = baseEnv();
+  const sent = await call(env, "/api/app/mail/send", { to: "dev@localhost", subject: "Completed", text: "Everyone signed.", replyTo: "dev@localhost" });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const mail = (await state(withSky({ fetch: () => new Response("app") }), env)).mail;
+  assert.ok(mail.some((m) => [].concat(m.to).includes("dev@localhost")));
+  const off = { DB: d1(), RESEND_API_KEY: "x", MAIL_FROM: "noreply@example.com" };
+  assert.equal((await call(off, "/api/app/mail/send", { to: "dev@localhost", subject: "Hi", text: "x" })).status, 400);
+  assert.equal((await call(off, "/api/app/mail/send", { to: "pat@example.com", subject: "Hi", text: "x", replyTo: "dev@localhost" })).status, 400);
+});
+
+test("local origin: links and console addresses follow the port the app is served on", async () => {
+  const env = baseEnv();
+  const w = withSky({ fetch: () => new Response("app") });
+  await w.fetch(new Request("http://localhost:5191/"), env, {});
+  // The Sky entrypoint answers with the console on that port.
+  assert.equal((await call(env, "/api/app/domains")).body.manageUrl, "http://localhost:5191/_sky/local#domains");
+  // APP_URL still wins.
+  assert.equal((await call({ ...baseEnv(), APP_URL: "http://localhost:9000" }, "/api/app/domains")).body.manageUrl, "http://localhost:9000/_sky/local#domains");
+  // A non-local request doesn't move it.
+  await w.fetch(new Request("https://app.example.com/"), env, {});
+  assert.equal((await call(env, "/api/app/domains")).body.manageUrl, "http://localhost:5191/_sky/local#domains");
+  await w.fetch(new Request("http://localhost:8787/"), env, {});
+});

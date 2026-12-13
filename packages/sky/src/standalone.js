@@ -28,8 +28,8 @@ import { vectorsLocal } from "./vectors-local.js";
 import { meterResponse, usageLocal } from "./usage-local.js";
 import { SIGNATURE_HEADER, callSkyUsers, serveRoles, serveUsers, signSkyCall, skyCallKey } from "./sky-call.js";
 import {
-  ALLOWANCE_USED, LOCAL_MAIL_DOMAIN, LOCAL_PATH, LocalError, consoleUrl, convDomain, localAllowance, localApi, localConsole, localMode,
-  outOfCredit, recordMail, teamOf,
+  ALLOWANCE_USED, LOCAL_MAIL_DOMAIN, LOCAL_PATH, LocalError, appOrigin, consoleUrl, convDomain, knowOrigin, localAllowance, localApi, localConsole,
+  localMode, mailable, outOfCredit, recordMail, seeOrigin, teamOf,
 } from "./local.js";
 export { signSkyCall, verifySkyCall, skyCallKey, callSkyUsers, SIGNATURE_HEADER } from "./sky-call.js";
 export { applyTeam, mayChangeRole, rolesAnswer, startingRole, teamValue } from "./team.js";
@@ -147,9 +147,9 @@ function mailAllowed(to) {
 const MSG_ID = /^<[^<>\s@]+@[^<>\s@]+>$/;
 
 /** The checks every app email gets on the platform: up to 10 recipients, a subject, a body up to 256 KB. */
-function appMessage(b) {
+function appMessage(env, b) {
   const to = [...new Set([].concat(b.to ?? []).map((e) => String(e || "").trim().toLowerCase()))];
-  if (!to.length || !to.every((e) => EMAIL_RE.test(e))) throw new HttpError("to must be one or more email addresses");
+  if (!to.length || !to.every((e) => mailable(env, e))) throw new HttpError("to must be one or more email addresses");
   if (to.length > 10) throw new HttpError("At most 10 recipients per email.");
   const line = (s, max) => String(s ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, max);
   const subject = line(b.subject, 200), text = b.text == null ? "" : String(b.text), html = b.html == null ? "" : String(b.html);
@@ -238,6 +238,7 @@ const MAX_BODY = 256 * 1024;
 async function handle(req, env, options) {
   if (env.APP_ID) throw new HttpError("This is the stand-in for running on its own; on the platform, SKY is the platform's.", 403);
   const url = new URL(req.url), m = req.method, path = url.pathname;
+  await knowOrigin(env);
   const keysOf = async () => (options.keys ? (await options.keys(env)) ?? {} : envKeys(env));
 
   // Who the call is for, and whether the interface needs a person (the manifest's sky.users, via createSky({ users })).
@@ -324,7 +325,7 @@ async function handle(req, env, options) {
   if (path === "/api/app/mail/signin-code" && m === "POST") {
     const b = await readJson(req);
     const email = String(b.email || "").trim().toLowerCase(), code = String(b.code || "");
-    if (!EMAIL_RE.test(email) || !/^\d{6}$/.test(code)) throw new HttpError("email and a 6-digit code are required");
+    if (!mailable(env, email) || !/^\d{6}$/.test(code)) throw new HttpError("email and a 6-digit code are required");
     if (!mailAllowed(email)) throw new HttpError("Too many codes for that email. Wait a few minutes and try again.", 429);
     const site = String(b.siteName || options.name || env.APP_NAME || "this app").replace(/[\r\n]+/g, " ").slice(0, 80);
     const msg = {
@@ -341,9 +342,9 @@ async function handle(req, env, options) {
   // <from>--<subdomain>@sleeksky.app; here, from MAIL_FROM and <from>@MAIL_CONVERSATION_DOMAIN (or through options.mail).
   if (path === "/api/app/mail/send" && m === "POST") {
     const b = await readJson(req);
-    const msg = appMessage(b);
+    const msg = appMessage(env, b);
     const replyTo = b.replyTo ? String(b.replyTo).trim().toLowerCase() : "";
-    if (replyTo && !EMAIL_RE.test(replyTo)) throw new HttpError("replyTo isn't a valid email address");
+    if (replyTo && !mailable(env, replyTo)) throw new HttpError("replyTo isn't a valid email address");
     if (!msg.to.every(mailAllowed)) throw new HttpError("Too many emails to that address. Wait a few minutes and try again.", 429);
     const out = { ...msg, kind: "transactional", replyTo, fromName: msg.fromName || options.name || env.APP_NAME || "", local: localMode(env) };
     if (localMode(env)) await recordMail(env, out);
@@ -353,7 +354,7 @@ async function handle(req, env, options) {
 
   if (path === "/api/app/mail/conversation/send" && m === "POST") {
     const b = await readJson(req);
-    const msg = appMessage(b);
+    const msg = appMessage(env, b);
     const local = String(b.from ?? "").toLowerCase();
     if (!/^[a-z0-9](?:[a-z0-9._-]{0,38}[a-z0-9])?$/.test(local)) throw new HttpError("from is required: the part before --, lowercase letters, numbers, dots, dashes and underscores (up to 40)");
     if (b.replyTo) throw new HttpError("Conversational mail can't set replyTo: replies come back to the app.");
@@ -381,10 +382,10 @@ async function handle(req, env, options) {
   }
 
   // Only for local development (sleeksky dev): tell the app about a person the way the platform does, a signed
-  // POST /_sky/users to APP_URL (default http://localhost:8787). Body: { user: { email, name, role }, reason }.
+  // POST /_sky/users to APP_URL (default: where the app is served locally, appOrigin). Body: { user: { email, name, role }, reason }.
   if (path === "/_standalone/users" && m === "POST") {
     const b = await readJson(req);
-    const origin = env.APP_URL || "http://localhost:8787";
+    const origin = appOrigin(env);
     const key = await skyCallKey(env, isLocal(origin));
     if (!key) throw new HttpError("Set SKY_SECRET (or DEV_SIGNIN=1 locally) to sign calls to the app.", 503);
     const r = await callSkyUsers(origin, key, b.user || {}, { reason: b.reason || "dev", op: b.op || "upsert", team: b.team });
@@ -715,6 +716,8 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [],
       // The app's roles for team members, for the console's "add to team" (sky-call.js serveRoles).
       if (url.pathname === ROLES_PATH) return serveRoles(req, roles, await skyCallKey(env, isLocal(url)));
       if (env.APP_ID) return withRenewal(req, await app.fetch(req, env, ctx));
+      // Locally, links and the console's address follow the port the app is served on.
+      if (isLocal(url)) await seeOrigin(env, url.origin);
       // MCP, as the platform does it (mcp-standin.js). x-sky-* headers only ever come from here.
       if ([...req.headers.keys()].some((h) => h.startsWith("x-sky-"))) {
         req = new Request(req);
@@ -749,7 +752,9 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [],
       if (!env.APP_ID) {
         env = await withSecrets(env, secrets, isLocal(env.APP_URL || "http://localhost"));
         const minute = Math.floor(controller.scheduledTime / 60_000);
-        const origin = env.APP_URL || "http://localhost";
+        // The schedule's request comes in on the app's local address, so links the app builds from it work.
+        await knowOrigin(env);
+        const origin = localMode(env) ? appOrigin(env) : env.APP_URL || "http://localhost";
         for (const s of schedules) {
           const every = everyMinutes(s.every);
           if (!every || minute % every !== 0) continue;

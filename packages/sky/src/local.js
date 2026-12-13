@@ -24,7 +24,24 @@ export const ALLOWANCE_USED = "This account's usage balance is used up. An owner
  * APP_URL, when set, a local address, so a deploy that kept DEV_SIGNIN=1 doesn't get the local stand-ins.
  */
 export const localMode = (env) => !env.APP_ID && (env.DEV_SIGNIN === "1" || env.SKY_LOCAL === "1") && (!env.APP_URL || isLocal(env.APP_URL));
-export const appOrigin = (env) => String(env.APP_URL || "http://localhost:8787").replace(/\/+$/, "");
+// Where the app is served locally: APP_URL, else the origin its last local request came in on (seeOrigin), so links
+// and console addresses follow the port in use (vite, wrangler dev on another port), else wrangler dev's default.
+let seenOrigin = null;
+export const appOrigin = (env) => String(env.APP_URL || seenOrigin || "http://localhost:8787").replace(/\/+$/, "");
+/** Note the origin a local request came in on (withSky), kept in sky_local so the Sky entrypoint sees it too. */
+export async function seeOrigin(env, origin) {
+  if (env.APP_URL || !localMode(env) || !isLocal(origin) || seenOrigin === origin) return;
+  seenOrigin = origin;
+  await setState(env, "origin", origin).catch(() => {});
+}
+/** Before answering for the app (the Sky entrypoint may run apart from the request that set it): load the origin. */
+export async function knowOrigin(env) {
+  if (env.APP_URL || seenOrigin || !localMode(env)) return;
+  const o = await getState(env, "origin").catch(() => null);
+  if (typeof o === "string" && isLocal(o)) seenOrigin = o;
+}
+/** An address mail may go to: a real one, or locally one at localhost (dev@localhost, the development sign-in). */
+export const mailable = (env, e) => EMAIL_RE.test(e) || (localMode(env) && /^[^@\s]+@localhost$/.test(e));
 /** The domain of the app's conversational addresses: MAIL_CONVERSATION_DOMAIN, or locally inbox.localhost. */
 export const convDomain = (env) => env.MAIL_CONVERSATION_DOMAIN || (localMode(env) ? LOCAL_MAIL_DOMAIN : null);
 export const consoleUrl = (env, tab) => `${appOrigin(env)}${LOCAL_PATH}${tab ? "#" + tab : ""}`;
@@ -94,6 +111,7 @@ const DEFAULTS = {
   billing: () => ({ balance: 10, hasCard: true, ownKey: false, auto: false, amount: 10, below: 2, declines: false }),
   team: () => [],
   schedules: () => ({}),
+  origin: () => null,
 };
 
 export async function getState(env, key) {

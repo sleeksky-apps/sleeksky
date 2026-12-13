@@ -126,7 +126,7 @@ With `"users_endpoint": true` in `sleeksky.json`, the platform tells your app ab
 - `GET /_sky/roles` (with `roles`): `{ "team_roles": [{ id, name, description, top? }] }`, signed the same way (`"<t>.GET /_sky/roles."`). Without `roles`, 404, and the console only offers "Let the app decide".
 - Signature: `x-sky-signature: t=<unix seconds>,v1=<hex HMAC-SHA256(key, "<t>.POST /_sky/users.<body>")>`, good for 5 minutes. The key is `SKY_CALL_KEY`, which the platform sets on every app; off the platform it's derived from `SKY_SECRET` (or the development secret with `DEV_SIGNIN=1` locally). `signSkyCall` / `verifySkyCall` are exported if you need them.
 - Keep your join-on-sign-in: the push can fail (the platform retries), and the app must still let its team in. Run `applyTeam` with the sign-in answer's `team` too.
-- Locally: `POST https://sky/_standalone/users` with `{ "op": "upsert", "user": { "email": "...", "role": "owner" }, "team": {...} }` on the SKY binding (or `callSkyUsers(origin, await skyCallKey(env, true), user, { op, team })` from `@sleeksky/sky/standalone`) calls your app's `/_sky/users` at `APP_URL` (default `http://localhost:8787`), signed. Off the platform, `OWNER_EMAILS` are the team (owners) and everyone else is your own user.
+- Locally: `POST https://sky/_standalone/users` with `{ "op": "upsert", "user": { "email": "...", "role": "owner" }, "team": {...} }` on the SKY binding (or `callSkyUsers(origin, await skyCallKey(env, true), user, { op, team })` from `@sleeksky/sky/standalone`) calls your app's `/_sky/users` at `APP_URL` (default: the address the app was last served on locally, else `http://localhost:8787`), signed. Off the platform, `OWNER_EMAILS` are the team (owners) and everyone else is your own user.
 
 ## Shared files (account, package, user)
 
@@ -263,8 +263,10 @@ platform's part when the app runs on its own (see **MCP** below). See the platfo
 ## The local console: mail, texts, calls, domains, team, schedules and billing
 
 Running locally (`DEV_SIGNIN=1`, or `SKY_LOCAL=1`, on a local address, with `APP_URL` unset or local), `withSky` serves a console at
-**`http://localhost:8787/_sky/local`**, where you see what the app sent and play the platform's side, so none of this
-needs deploying to try:
+**`/_sky/local`** on the app's own address (`http://localhost:8787/_sky/local` with `wrangler dev`, or whatever port Vite
+serves it on), where you see what the app sent and play the platform's side, so none of this needs deploying to try.
+Without `APP_URL`, the stand-in uses the local address the app was last opened on for the console's links, the mail log
+and schedule requests. Mail may go to `dev@localhost` (the development sign-in) as well as real addresses:
 
 | Tab | What it does |
 |---|---|
