@@ -419,6 +419,20 @@ async function handle(req, env, options) {
   }
 
   // Agent apps (docs/mcp-client.md): the person's other apps, and their MCP servers called as them.
+  // The person's apps in this app's account, for an app switcher (oldest first on the platform). Running on its own the
+  // stand-in can't know them: this app, then createSky({ accountApps(env) }) or SKY_ACCOUNT_APPS (else SKY_AGENT_APPS),
+  // a JSON list of { id, name, url, product?, color? }.
+  if (path === "/api/app/me/apps" && m === "GET") {
+    // The list is the same for everyone here, so unlike the platform no person is needed (an app with its own sign-in can test it).
+    let list = options.accountApps ? await options.accountApps(env) : env.SKY_ACCOUNT_APPS ?? env.SKY_AGENT_APPS;
+    if (typeof list === "string") { try { list = JSON.parse(list); } catch { throw new HttpError("SKY_ACCOUNT_APPS isn't valid JSON.", 500); } }
+    const self = env.SKY_APP_ID || "local";
+    const others = (Array.isArray(list) ? list : []).filter((a) => a && a.id && a.url && String(a.id) !== self);
+    const one = (a, current) => ({ id: String(a.id), name: a.name || String(a.id), product: a.product ?? null, productKey: a.productKey ?? null,
+      color: a.color ?? null, url: String(a.url), productIcon: a.productIcon ?? null, productIconUrl: a.productIconUrl ?? null, current });
+    return json({ account: { id: "local", name: "Local" },
+      apps: [one({ id: self, name: options.name || env.APP_NAME || "My app", url: "/" }, true), ...others.map((a) => one(a, false))] });
+  }
   if (path.startsWith("/api/app/agent/")) return agentApi(req, env, options, path, caller);
 
   // Locally: phone numbers, texts, calls, domains, billing and the team, from the local console's state (local.js).

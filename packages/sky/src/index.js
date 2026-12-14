@@ -181,6 +181,12 @@ export async function skyRelease(env) {
  * { version, releases: [{ version, label, beta, security, notes: string[], at, installed_at }] }. Releases newer than
  * the running one (an update waiting) are in skyRelease(env).pending.
  */
+/** The person's apps in this app's account, for an app switcher: myApps(env, req). In a fixed order (oldest first), so
+ *  keyboard shortcuts stay put. Resolves to { account: { id, name } | null, apps: [{ id, name, product, color, url, current }] }. */
+export async function myApps(env, as) {
+  return sky(env, "/api/app/me/apps", { as });
+}
+
 export async function releaseNotes(env, { limit = 20 } = {}) {
   return sky(env, `/api/app/releases?limit=${encodeURIComponent(limit)}`);
 }

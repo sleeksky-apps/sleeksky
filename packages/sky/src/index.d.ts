@@ -185,5 +185,10 @@ export interface SkyUsage {
 }
 export function skyUsage(env: any, opts?: { as?: Request | string | null }): Promise<SkyUsage>;
 
+/** One app in the switcher list. url opens it (signed in, through the platform's sign-in where it has one). */
+export interface AccountApp { id: string; name: string; product: string | null; productKey: string | null; color: string | null; url: string; productIcon: string | null; productIconUrl: string | null; current: boolean }
+/** The person's apps in this app's account, oldest first (a fixed order, for keyboard shortcuts). Call it as the person. */
+export function myApps(env: any, as: Request | string): Promise<{ account: { id: string; name: string | null } | null; apps: AccountApp[] }>;
+
 /** Release notes for a "What's new" page: releases up to the running version, newest first. */
 export function releaseNotes(env: any, opts?: { limit?: number }): Promise<{ version: string | null; releases: ReleaseNote[] }>;
