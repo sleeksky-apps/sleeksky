@@ -49,7 +49,7 @@ export type SkyAs = Request | string | null | undefined;
 export interface SkyRelease {
   /** The version this instance runs (null while it's first being set up). */
   version: string | null;
-  /** How to show `version`: "<version>-beta" for a beta release. Compare and install by `version`. */
+  /** How to show `version`: "<version>-dev" or "<version>-stg" before it reaches GA. Compare and install by `version`. */
   label?: string | null;
   /** When it moved to that version (ms). */
   since: number | null;
@@ -59,10 +59,10 @@ export interface SkyRelease {
   paused: boolean;
   /** The newest approved release (= version when up to date). */
   latest: string | null;
-  /** How to show `latest` ("-beta" on a beta release); null when up to date. */
+  /** How to show `latest` ("-dev" / "-stg" before it reaches GA); null when up to date. */
   latest_label?: string | null;
   /** Approved releases newer than this one, oldest first. Empty: up to date. */
-  pending: { version: string; label?: string; beta?: boolean; notes: string; security: boolean; at: number }[];
+  pending: { version: string; label?: string; channel?: "dev" | "stg" | "ga"; /** @deprecated true for dev and stg: use `channel`. */ beta?: boolean; notes: string; security: boolean; at: number }[];
   /** For "manual": when the platform installs the latest anyway (a security fix or too far behind), else null. */
   forced_at: number | null;
 }
@@ -172,7 +172,7 @@ export const signin: {
 export function rolesChanged(env: any): Promise<{ ok: boolean }>;
 
 /** One release as releaseNotes gives it. installed_at: when this app moved to it (only for the version it runs). */
-export interface ReleaseNote { version: string; label: string; beta: boolean; security: boolean; notes: string[]; at: number; installed_at: number | null }
+export interface ReleaseNote { version: string; label: string; channel?: "dev" | "stg" | "ga"; /** @deprecated true for dev and stg: use `channel`. */ beta: boolean; security: boolean; notes: string[]; at: number; installed_at: number | null }
 export interface UsageRow { cost: number; calls: number; tokensIn: number; tokensOut: number; unpriced: number }
 /** What the app has cost (US dollars, as charged): this month, last month, all time; this month by feature, model and person; 30 days. */
 export interface SkyUsage {

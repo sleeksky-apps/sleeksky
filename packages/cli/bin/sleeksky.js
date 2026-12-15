@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { publish, versionProblem } from "../lib/publish.js";
+import { promote, publish, versionProblem } from "../lib/publish.js";
 import { secret } from "../lib/secret.js";
 import { signOut, tokenFor } from "../lib/auth.js";
 import { die, parseArgs } from "../lib/util.js";
@@ -11,10 +11,15 @@ const HELP = `sleeksky: publish apps to the SleekSky platform
 
 Usage
   sleeksky create <folder> [--name "My App"] [--id my-app]   start a new app
-  sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--beta] [--content] [--allow-destructive "<why>" (breaking release; needs --data-note)] [--app <dir>]
-                                        publishes the "version" in sleeksky.json (raise it for each release);
+  sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--content] [--app <dir>]
+                                        publishes the "version" in sleeksky.json to the dev channel;
+                                        raise PATCH for code only, MINOR for migrations that add,
+                                        MAJOR for destructive ones (needs --data-note);
                                         --content: its products' names, descriptions and features replace
                                         what the platform edited on the new-app page
+  sleeksky promote <version> --to stg|ga [--notes "A|B"]
+                                        move a release to the next channel (dev → stg → ga);
+                                        only the app's admins promote to ga
   sleeksky secret set --name <NAME>     (value on standard input; app admins only)
   sleeksky secret clear --name <NAME>
   sleeksky secret list
@@ -50,10 +55,15 @@ const manifest = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile
 const needApp = () => { if (!manifest) die(`No sleeksky.json in ${resolve(args.app || ".")}. Run this in your app's folder, or pass --app <dir>.`); return manifest; };
 const browser = !args["no-browser"];
 
+if (args.beta) die("--beta is gone: every publish goes to the dev channel. Then run sleeksky promote <version> --to stg.");
 if (command === "publish") { if (versionProblem(needApp())) die(versionProblem(manifest)); await publish(args, { controller, token: await tokenFor(controller, manifest.id, { browser }) }); }
 else if (command === "secret") {
   const token = process.env.SLEEKSKY_KEY || (await tokenFor(controller, needApp().id, { browser }));
   await secret(process.argv.slice(3).find((x) => !x.startsWith("--")), args, { controller, token });
+}
+else if (command === "promote") {
+  const m = needApp();
+  await promote(process.argv.slice(3).find((x) => !x.startsWith("--") && /^\d/.test(x)), args, { controller, pkg: m.id, token: process.env.SLEEKSKY_KEY || (await tokenFor(controller, m.id, { browser })) });
 }
 else if (command === "login") { const m = needApp(); await tokenFor(controller, m.id, { browser }); }
 else if (command === "logout") await signOut(controller, needApp().id);

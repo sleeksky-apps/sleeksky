@@ -19,17 +19,23 @@ days, keeping the sign-in in `~/.sleeksky/credentials.json` (readable by you onl
 Commands:
 
 - Release notes: `--notes "A|B"`, or else the app's `CHANGELOG.md` section for the version (`## 1.2.0`, `## [1.2.0] - 2026-12-10`), one note per list item. A release without notes publishes with a warning. Apps show them to their users with `releaseNotes(env)` from `@sleeksky/sky`.
-- `sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--beta] [--content] [--allow-destructive "<why>"]`: publish the
-  `version` in `sleeksky.json` (like package.json's; raise it for each release, it must be higher than the last). Build the app (the `release.build` command in `sleeksky.json`), bundle it with Wrangler, upload it and register the
-  release. `--beta` publishes it as a beta: only accounts that turned on beta access get it, until you make it
-  generally available (Make GA on the package's Releases page). A release whose `sleeksky.json` changed waits for the platform's review. Migrations must only add to
-  the schema; only files that are new or changed since the last release are checked, so a migration that already
-  shipped doesn't need `--allow-destructive` again. A release that needs `--allow-destructive` is published as
-  breaking and also needs `--data-note`: the platform installs it with the app offline, runs each such migration file as
+- `sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--content]`: publish the
+  `version` in `sleeksky.json` to the **dev** channel. Build the app (the `release.build` command in `sleeksky.json`), bundle it with Wrangler, upload it and register the
+  release. Versions are `MAJOR.MINOR.PATCH` and say what the release does to data: raise **PATCH** for code only,
+  **MINOR** for migrations that only add, **MAJOR** for destructive ones; the platform refuses a bump that doesn't match
+  the release's new migrations. A release whose `sleeksky.json` changed waits for the platform's review. Migrations
+  must only add to the schema unless the release is a MAJOR one; only files that are new or changed since the last
+  release are checked, so a migration that already shipped isn't checked again. A MAJOR release with destructive
+  migrations also needs `--data-note`: the platform installs it with the app offline, runs each such migration file as
   one batch, and offers no rollback past it. The platform can edit your products' content (names, descriptions,
   features, links, icon) and set a variant's price on its new-app page; a release keeps those edits unless you pass
   `--content`, which makes `sleeksky.json`'s content and prices replace them once the release's manifest is approved. New products and variants always
   start from `sleeksky.json`.
+- `sleeksky promote <version> --to stg|ga [--notes "A|B"]`: move a published release forward, dev → stg → ga. Accounts
+  on dev get every publish at once, stg accounts (Early access) get what's promoted to stg at once, and every account
+  gets a GA release in batches. Only the app's admins promote to ga; `--notes` replaces the notes customers see (for a
+  GA release: everything since the previous GA release). Promotions never go back, or to a version older than the
+  channel has, and an app never moves to a lower version. `--beta` is gone.
 - `sleeksky create <folder>`: start a new app (the same as `npm create @sleeksky/app <folder>`).
 - `sleeksky secret set --name <NAME>` (value on standard input), `sleeksky secret clear --name <NAME>`,
   `sleeksky secret list`: the package's supplied secrets (admins set and clear them).

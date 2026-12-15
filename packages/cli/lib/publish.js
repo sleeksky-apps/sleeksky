@@ -68,11 +68,13 @@ export async function publish(args, { controller, token }) {
   if (problems.length) {
     console.error(`${problems.length} migration statement${problems.length === 1 ? " isn't" : "s aren't"} additive:`);
     for (const p of problems) console.error(`  ${p.file} #${p.statement}: ${p.reason}\n      ${p.sql}`);
-    if (typeof args["allow-destructive"] !== "string")
-      die("\nApps run old code against the new schema during an update, and rollbacks keep the schema.\nAdd instead of changing (new column or table), or pass --allow-destructive \"<reason>\" if this is safe.");
+    // Versioning: a destructive migration needs a MAJOR release (x.0.0). The platform checks the bump against the last
+    // release too (sky-controller release-channels.ts versionBumpCheck).
+    if (!/^\d+\.0\.0$/.test(version) && typeof args["allow-destructive"] !== "string")
+      die(`\nApps run old code against the new schema during an update, and rollbacks keep the schema.\nAdd instead of changing (new column or table), or make this a MAJOR release (raise the first number: ${String(version).split(".")[0] * 1 + 1}.0.0).`);
     if (!args["data-note"] || typeof args["data-note"] !== "string")
       die("\nA release with destructive migrations is breaking: it can't be rolled back. Pass --data-note \"<what changes for owners>\".");
-    console.error(`Continuing as a breaking release (no rollback past it): --allow-destructive "${args["allow-destructive"]}"`);
+    console.error("Continuing as a destructive MAJOR release (no pin-back past it).");
   }
 
   // 1. build and bundle
@@ -148,13 +150,14 @@ export async function publish(args, { controller, token }) {
   const body = await request(`${controller}/api/releases`, {
     method: "POST", token,
     json: {
-      notes: notes.join("\n"), dataNote: args["data-note"] || null, security: !!args.security, beta: !!args.beta, content: !!args.content, breaking,
+      notes: notes.join("\n"), dataNote: args["data-note"] || null, security: !!args.security, notDestructive: !!args["not-destructive"], content: !!args.content, breaking,
       migrations, mainModule: main, modules, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags || [],
       manifest, assets: manifest.assets ? assets : null, skyVersion,
     },
   });
-  console.log(`${manifest.name} ${version}${args.beta ? "-beta" : ""} registered with ${controller}${body.message ? `. ${body.message}` : "."}`);
-  if (body.warning) console.warn(`Warning: ${body.warning}`);
+  console.log(`${manifest.name} ${version} published to dev on ${controller}${body.message ? `. ${body.message}` : "."}`);
+  if (body.warning) for (const w of String(body.warning).split("\n")) console.warn(`Warning: ${w}`);
+  console.log(`Accounts on the dev channel get it now. Promote it with: sleeksky promote ${version} --to stg`);
 }
 
 /**
@@ -183,4 +186,18 @@ export function changelogNotes(text, version) {
   }
   const out = items.length ? items : body.map((l) => l.trim()).filter((l) => l && !/^#/.test(l));
   return out.map((n) => n.slice(0, 500)).slice(0, 50);
+}
+
+/**
+ * `sleeksky promote <version> --to stg|ga [--notes "…"]`: move a published release to the next channel. dev → stg →
+ * ga, forward only; the same bundle moves, nothing is rebuilt. Only the package's admins promote to ga; --notes
+ * replaces the release notes customers see (for ga: everything since the previous GA release).
+ */
+export async function promote(version, args, { controller, token, pkg }) {
+  if (!/^\d+\.\d+\.\d+$/.test(String(version || ""))) die("Usage: sleeksky promote <version> --to stg|ga [--notes \"A|B\"]");
+  const to = args.to;
+  if (to !== "stg" && to !== "ga") die("Say where to: --to stg or --to ga.");
+  const notes = typeof args.notes === "string" ? args.notes.split("|").map((x) => x.trim()).filter(Boolean).join("\n") : undefined;
+  await request(`${controller}/api/releases/${pkg}/${version}/promote`, { method: "POST", token, json: { to, notes, override: !!args.hotfix } });
+  console.log(`${pkg} ${version} is on ${to}.${to === "stg" ? " Accounts on stg get it now." : " GA apps get it in batches over three days."}`);
 }
