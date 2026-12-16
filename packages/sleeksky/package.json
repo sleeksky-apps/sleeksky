@@ -1,6 +1,6 @@
 {
   "name": "sleeksky",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "SleekSky's command-line tool. Install @sleeksky/cli.",
   "bin": {
     "sleeksky": "bin/sleeksky.js"

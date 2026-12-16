@@ -7,10 +7,10 @@
     "publish:release": "sleeksky publish"
   },
   "devDependencies": {
-    "@sleeksky/cli": "^0.1.0",
+    "@sleeksky/cli": "^0.6.1",
     "wrangler": "^4.0.0"
   },
   "dependencies": {
-    "@sleeksky/sky": "^0.1.0"
+    "@sleeksky/sky": "^0.18.1"
   }
 }
