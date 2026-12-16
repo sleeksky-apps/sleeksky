@@ -54,6 +54,9 @@ export async function publish(args, { controller, token }) {
   const pkg = manifest.id;
   const relCfg = manifest.release || {};
   if (!pkg) die("sleeksky.json needs an id");
+  // Never publish uncommitted changes: the release must be traceable to a commit (checked again after the build).
+  const dirty = (when) => { const g = gitSource(app); if (g.changed) die(`Uncommitted changes ${when}, so this can't be published:\n${g.changed.split("\n").slice(0, 10).map((l) => "  " + l).join("\n")}\nCommit them, then tag the release and push the tag (git tag v${version} && git push origin v${version}); the repo's publish workflow releases it.`); return g; };
+  dirty("in the app folder");
 
   // 0. migrations must only add to the schema
   const migDir = join(app, "migrations");
@@ -140,7 +143,7 @@ export async function publish(args, { controller, token }) {
     if (resolve(d, "..") === d) break;
   }
   // The git repo ("org/name") and commit it was built from, so each app's logs say where its code lives.
-  const git = gitSource(app);
+  const git = dirty("after the build (it changed tracked files; use npm ci, not npm install, in release.build)");
   // Release notes, shown in the console and to the app's users (releaseNotes in @sleeksky/sky): --notes "A|B", or the
   // app's CHANGELOG.md section for this version.
   let notes = String(args.notes || "").split("|").map((x) => x.trim()).filter(Boolean);
@@ -164,14 +167,12 @@ export async function publish(args, { controller, token }) {
 
 /**
  * The app's git origin as "org/name" (GitHub, GitLab or any host; https or ssh remotes) and its HEAD commit. Nulls when
- * the folder isn't a git repo or has no origin. A commit with uncommitted changes gets "-dirty".
+ * the folder isn't a git repo or has no origin. `changed`: `git status --porcelain` (publish refuses when it isn't empty).
  */
 export function gitSource(dir) {
   const git = (...a) => { try { return execFileSync("git", a, { cwd: dir, stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return ""; } };
   const head = git("rev-parse", "HEAD"), changed = head ? git("status", "--porcelain") : "";
-  // Say which files, so a build that changes tracked files (a rewritten lockfile, generated code) can be fixed.
-  if (changed) console.error(`Uncommitted changes, so the commit is recorded as ${head.slice(0, 7)}-dirty:\n${changed.split("\n").slice(0, 10).map((l) => "  " + l).join("\n")}`);
-  return { repo: repoName(git("remote", "get-url", "origin")), commit: head ? head + (changed ? "-dirty" : "") : null };
+  return { repo: repoName(git("remote", "get-url", "origin")), commit: head || null, changed };
 }
 /** "git@github.com:org/name.git", "https://github.com/org/name", "ssh://git@host/org/name.git" → "org/name". */
 export function repoName(url) {
