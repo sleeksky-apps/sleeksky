@@ -184,8 +184,14 @@ export interface SkyUsage {
   daily: { day: number; cost: number }[];
 }
 /** A person's report of a problem or an idea: an issue for SleekSky to look at. Needs the person (as: their request). 5 a day each. */
-export function reportProblem(env: SkyEnv, as: SkyAs, report: { type: "bug" | "annoyance" | "idea"; text: string; page?: string; browser?: string; /** The app's own assistant noticed it (merged with repeats; always needs an admin's approval). */ from?: "ai"; tool?: string }): Promise<{ ok: true; id: string }>;
-export type MyReport = { id: string; type: "bug" | "annoyance" | "idea"; text: string; sent_at: number; state: "open" | "fixed" | "declined"; fixed_in: string | null; reason: string | null };
+export function reportProblem(env: SkyEnv, as: SkyAs, report: { type: "bug" | "annoyance" | "idea"; text: string; page?: string; browser?: string; /** One picture: PNG, JPEG or WebP, under 5 MB (a File or Blob, or base64). People's reports only. */ image?: Blob | ArrayBuffer | Uint8Array | { type: string; data: string }; /** The app's own assistant noticed it (merged with repeats; always needs an admin's approval). */ from?: "ai"; tool?: string }): Promise<{ ok: true; id: string }>;
+export type MyReport = { id: string; type: "bug" | "annoyance" | "idea"; text: string; sent_at: number; state: "open" | "fixed" | "declined"; fixed_in: string | null; reason: string | null;
+  /** They attached a picture: reportImage(env, as, id). */
+  image: boolean;
+  /** What happened so far, in plain words for them, oldest first. */
+  updates: { at: number; message: string }[] };
+/** The picture the person attached to one of their reports, as the platform's Response (pass it on to the browser). */
+export function reportImage(env: SkyEnv, as: SkyAs, id: string): Promise<Response>;
 /** The person's own reports in this app and what became of them (fixed only once this app runs the fix). */
 export function myReports(env: SkyEnv, as: SkyAs): Promise<MyReport[]>;
 /** An agent app reporting a problem it noticed in another of the person's apps (issue on that app, source ai). */

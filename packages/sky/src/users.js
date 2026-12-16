@@ -120,6 +120,7 @@ export function interfaceOf(host, method, path) {
     "/api/app/issues/report": "issues.report", "/api/app/issues/mine": "issues.mine", "/api/app/domains": "domains", "/api/app/mail-domains": "domains", "/api/app/slugs": "domains", "/api/app/icon": "look", "/api/app/preview": "look",
   }[path];
   if (exact) return exact;
+  if (/^\/api\/app\/issues\/mine\/[^/]+\/image$/.test(path)) return "issues.mine";
   if (/^\/api\/app\/connections\/[^/]+\/token$/.test(path)) return "connections.token";
   if (/^\/api\/app\/connections\/[^/]+$/.test(path)) return m === "DELETE" ? "connections.delete" : "connections.get";
   if (path.startsWith("/api/app/mcp/connections/")) return "mcp.connections.revoke";

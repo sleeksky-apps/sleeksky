@@ -116,3 +116,19 @@ test("myReports: only for a signed-in person", async () => {
   const { reports } = await (await call(env, "/api/app/issues/mine", t)).json();
   assert.equal(reports[0].text, "Export as CSV"); assert.equal(reports[0].state, "open");
 });
+
+test("a report's image: kept with it, shown only to the person who sent it, with updates", async () => {
+  const env = agent([]);
+  const t = await session(env);
+  const png = btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 1, 2, 3));
+  const send = (image) => call(env, "/api/app/issues/report", t, { method: "POST", body: JSON.stringify({ type: "bug", text: "The button overlaps", image }) });
+  assert.equal((await send({ type: "image/gif", data: png })).status, 400);
+  const { id } = await (await send({ type: "image/png", data: png })).json();
+  const { reports } = await (await call(env, "/api/app/issues/mine", t)).json();
+  const mine = reports.find((r) => r.id === id);
+  assert.equal(mine.image, true); assert.equal(mine.imageData, undefined); assert.equal(mine.updates.length, 1);
+  const img = await call(env, `/api/app/issues/mine/${id}/image`, t);
+  assert.equal(img.headers.get("content-type"), "image/png");
+  assert.equal(new Uint8Array(await img.arrayBuffer())[0], 0x89);
+  assert.equal((await call(env, `/api/app/issues/mine/${id}/image`)).status, 401);
+});

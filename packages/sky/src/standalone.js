@@ -358,14 +358,31 @@ async function handle(req, env, options) {
     if (!["bug", "annoyance", "idea"].includes(b.type)) throw new HttpError("type is bug, annoyance or idea.");
     if (String(b.text || "").trim().length < 5) throw new HttpError("Say what happened, in a few words at least.");
     const text = String(b.text).trim(), id = `r_local_${localReports.length + 1}`;
-    console.log(`[sky] report (${b.type}) from ${caller.email}: ${text}`);
-    localReports.unshift({ app: appIdOf(env), email: caller.email, id, type: b.type, text, sent_at: Date.now(), state: "open", fixed_in: null, reason: null });
+    // One picture, as on the platform: PNG, JPEG or WebP under 5 MB (kept here as sent; the platform re-encodes it).
+    let image = null;
+    if (b.image && b.from !== "ai") {
+      if (!["image/png", "image/jpeg", "image/webp"].includes(b.image.type)) throw new HttpError("The image must be a PNG, JPEG or WebP.");
+      if (String(b.image.data || "").length > 7_000_000) throw new HttpError("The image must be under 5 MB.");
+      image = { type: b.image.type, data: String(b.image.data) };
+    }
+    console.log(`[sky] report (${b.type}) from ${caller.email}${image ? " with an image" : ""}: ${text}`);
+    const now = Date.now();
+    // The platform classifies a report when it arrives and tells the person; here the first update is a fixed one.
+    localReports.unshift({ app: appIdOf(env), email: caller.email, id, type: b.type, text, sent_at: now, state: "open", fixed_in: null, reason: null, imageData: image,
+      updates: [{ at: now, message: "Thanks, we've received your report and will look at it. (Local stand-in: nobody works on reports here.)" }] });
     return json({ ok: true, id }, 201);
   }
   // The person's reports (myReports): this Worker's reports since it started, all still open (nobody works on them here).
   if (path === "/api/app/issues/mine" && m === "GET") {
     if (!caller) throw new HttpError("Sign in to see your reports.", 401, "user_required", { signin: true });
-    return json({ reports: localReports.filter((r) => r.app === appIdOf(env) && r.email === caller.email).slice(0, 50).map(({ app, email, ...r }) => r) });
+    return json({ reports: localReports.filter((r) => r.app === appIdOf(env) && r.email === caller.email).slice(0, 50).map(({ app, email, imageData, ...r }) => ({ ...r, image: !!imageData })) });
+  }
+  const mineImg = /^\/api\/app\/issues\/mine\/([^/]+)\/image$/.exec(path);
+  if (mineImg && m === "GET") {
+    if (!caller) throw new HttpError("Sign in to see your reports.", 401, "user_required", { signin: true });
+    const r = localReports.find((x) => x.id === decodeURIComponent(mineImg[1]) && x.app === appIdOf(env) && x.email === caller.email);
+    if (!r?.imageData) throw new HttpError("No image.", 404);
+    return new Response(Uint8Array.from(atob(r.imageData.data), (ch) => ch.charCodeAt(0)), { headers: { "content-type": r.imageData.type } });
   }
   if (path === "/api/app/mail/send" && m === "POST") {
     const b = await readJson(req);

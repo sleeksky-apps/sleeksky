@@ -282,16 +282,35 @@ export const signin = {
  * platform's issues list with the app's release and git commit; obvious bugs may be fixed by SleekSky's issues worker,
  * everything else is looked at by people first. Needs the person signed in (`as`: the request, or their token).
  * type: "bug" | "annoyance" | "idea"; text: what happened or what they'd like; page: where (path only is kept).
+ * image: one picture (a File or Blob from a form, or { type, data } with data in base64): PNG, JPEG or WebP, under 5 MB.
  * At most 5 per person per app per day (SkyError 429). Resolves to { ok, id }.
  */
-export function reportProblem(env, as, { type, text, page, browser, from, tool } = {}) {
+export async function reportProblem(env, as, { type, text, page, browser, from, tool, image } = {}) {
   if (!browser && as && typeof as === "object" && as.headers?.get) browser = as.headers.get("user-agent") || undefined;
-  return sky(env, "/api/app/issues/report", { method: "POST", body: { type, text, page, browser, ...(from === "ai" ? { from, tool } : {}) }, as });
+  const img = from === "ai" ? null : await imageBody(image);
+  return sky(env, "/api/app/issues/report", { method: "POST", body: { type, text, page, browser, ...(img ? { image: img } : {}), ...(from === "ai" ? { from, tool } : {}) }, as, timeout: img ? 30_000 : 8_000 });
 }
+/** A report's picture as { type, data (base64) }; null when there's none. */
+async function imageBody(image) {
+  if (!image) return null;
+  if (typeof image === "object" && typeof image.data === "string") return { type: String(image.type), data: image.data };
+  const type = image.type || "";
+  const bytes = new Uint8Array(image instanceof ArrayBuffer ? image : ArrayBuffer.isView(image) ? image.buffer.slice(image.byteOffset, image.byteOffset + image.byteLength) : await image.arrayBuffer());
+  if (!bytes.length) return null;
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { type, data: btoa(bin) };
+}
+/**
+ * The picture the signed-in person attached to one of their reports (myReports: image true), as the platform's
+ * Response: pass it on to the browser from an app route.
+ */
+export const reportImage = (env, as, id) => skyFetch(env, `${ORIGIN}/api/app/issues/mine/${encodeURIComponent(id)}/image`, {}, { as });
 
 /**
  * The signed-in person's own reports in this app and what became of them, newest first: state "open", "fixed" (only
- * once this app runs fixed_in or later) or "declined" (reason: what the admin chose to share, or null). Show them in a
+ * once this app runs fixed_in or later) or "declined" (reason: what the admin chose to share, or null). updates: what
+ * happened so far, in plain words for the person, oldest first. image: they attached one (reportImage). Show them in a
  * "Your reports" list, or tell the person once when one is fixed.
  */
 export const myReports = (env, as) => sky(env, "/api/app/issues/mine", { as }).then((r) => r.reports);

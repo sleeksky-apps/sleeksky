@@ -245,14 +245,18 @@ that posts to your Worker, which calls
 
 ```js
 import { reportProblem } from "@sleeksky/sky";
-await reportProblem(env, req, { type: "bug", text, page }); // type: "bug" | "annoyance" | "idea"
+await reportProblem(env, req, { type: "bug", text, page, image }); // type: "bug" | "annoyance" | "idea"
 ```
+
+`image` (0.22+) is one optional picture, such as a screenshot: a `File` or `Blob` from a form, or `{ type, data }` in
+base64; PNG, JPEG or WebP, under 5 MB. The platform shrinks it and strips its metadata (such as location).
 
 It needs the person signed in (`req`, or their token). The report goes to SleekSky's issues list with your app's
 release and git commit (publish from a committed checkout). Obvious bugs may get a fix as a pull request on your repo;
 anything else is looked at by people first. At most 5 per person per app a day (`SkyError` 429); text 5 to 4000
-characters; only the path of `page` is kept; `browser` defaults to the request's user agent. Running on its own, the
-stand-in checks the same and logs the report.
+characters; only the path of `page` is kept; `browser` defaults to the request's user agent. When it arrives, the
+platform classifies it (bug or feature, how serious, spam) and tells the person what happens next (`updates` below).
+Running on its own, the stand-in checks the same, logs the report and keeps it (and its image) in memory.
 
 Your app's AI can report too: what it keeps failing at (a tool that errors, a request it can't do). Pass
 `from: "ai"` (and the `tool`, if one) with the person it was helping as `as`. AI reports are merged with repeats of the
@@ -261,9 +265,12 @@ same complaint, at most 20 per app a day, and always wait for an admin before an
 `reportAppProblem(env, req, appId, { type, text, tool })`, and the issue is on that app.
 
 Show people what became of their reports with `myReports(env, req)`: their reports in this app, newest first, each
-`{ id, type, text, sent_at, state, fixed_in, reason }`. `state` is `"open"`, `"fixed"` (only once your app runs
-`fixed_in` or later, so it's true for them) or `"declined"` (`reason` is what the admin chose to share, else null). A
-"Your reports" list, or a one-time "The problem you reported is fixed in 1.8.4" notice, is enough. Nothing is emailed.
+`{ id, type, text, sent_at, state, fixed_in, reason, image, updates }`. `state` is `"open"`, `"fixed"` (only once your
+app runs `fixed_in` or later, so it's true for them) or `"declined"` (`reason` is what the admin chose to share, else
+null). `updates` (0.22+) is what happened so far, `{ at, message }` oldest first, in plain words for them ("We found the
+cause … the fix will reach your app in the next update"): show them as a timeline. `image` is true when they attached
+one; `reportImage(env, req, id)` returns it as a `Response` to pass on from one of your routes (only to the person who
+sent it). A "Your reports" list is enough. Nothing is emailed.
 
 ## What the stand-in does
 
