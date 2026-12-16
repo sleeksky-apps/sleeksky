@@ -52,6 +52,14 @@ jobs:
           if [ -z "$packages" ]; then echo "Nothing new to publish."; exit 0; fi
           for p in $packages; do
             echo "::group::Publishing packages/$p"
-            (cd "packages/$p" && npm publish --access public)
+            # npm takes a few minutes to show a new version, so a push right after a release can find it "new" again;
+            # npm then refuses with "Cannot publish over previously ..." (E409/E403): that version is already out.
+            if ! (cd "packages/$p" && npm publish --access public 2>&1 | tee /tmp/publish.log; exit "${PIPESTATUS[0]}"); then
+              if grep -q "Cannot publish over previously\|You cannot publish over the previously published versions" /tmp/publish.log; then
+                echo "::notice::packages/$p: this version is already published (npm is still processing it)"
+              else
+                exit 1
+              fi
+            fi
             echo "::endgroup::"
           done
