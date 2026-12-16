@@ -99,3 +99,11 @@ test("reportProblem: only for a signed-in person, with a type and some text", as
   assert.equal(ok.status, 201);
   assert.equal((await ok.json()).ok, true);
 });
+
+test("reportAppProblem: only about an app the person can use", async () => {
+  const env = agent([{ id: "tasks", name: "SleekTasks", url: TASKS, secret: TASKS_SECRET }]);
+  const tok = await session(env);
+  const post = (app, body) => call(env, `/api/app/agent/report/${app}`, tok, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  assert.equal((await post("other", { type: "bug", text: "move_task fails" })).status, 404);
+  assert.equal((await post("tasks", { type: "bug", text: "move_task fails", tool: "move_task" })).status, 201);
+});

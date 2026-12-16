@@ -184,7 +184,9 @@ export interface SkyUsage {
   daily: { day: number; cost: number }[];
 }
 /** A person's report of a problem or an idea: an issue for SleekSky to look at. Needs the person (as: their request). 5 a day each. */
-export function reportProblem(env: SkyEnv, as: SkyAs, report: { type: "bug" | "annoyance" | "idea"; text: string; page?: string; browser?: string }): Promise<{ ok: true; id: string }>;
+export function reportProblem(env: SkyEnv, as: SkyAs, report: { type: "bug" | "annoyance" | "idea"; text: string; page?: string; browser?: string; /** The app's own assistant noticed it (merged with repeats; always needs an admin's approval). */ from?: "ai"; tool?: string }): Promise<{ ok: true; id: string }>;
+/** An agent app reporting a problem it noticed in another of the person's apps (issue on that app, source ai). */
+export function reportAppProblem(env: SkyEnv, as: SkyAs, appId: string, report: { type: "bug" | "annoyance" | "idea"; text: string; tool?: string }): Promise<{ ok: true; id: string }>;
 export function skyUsage(env: any, opts?: { as?: Request | string | null }): Promise<SkyUsage>;
 
 /** One app in the switcher list. url opens it (signed in, through the platform's sign-in where it has one). */

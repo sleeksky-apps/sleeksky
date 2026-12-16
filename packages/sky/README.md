@@ -254,6 +254,12 @@ anything else is looked at by people first. At most 5 per person per app a day (
 characters; only the path of `page` is kept; `browser` defaults to the request's user agent. Running on its own, the
 stand-in checks the same and logs the report.
 
+Your app's AI can report too: what it keeps failing at (a tool that errors, a request it can't do). Pass
+`from: "ai"` (and the `tool`, if one) with the person it was helping as `as`. AI reports are merged with repeats of the
+same complaint, at most 20 per app a day, and always wait for an admin before anything is changed. An agent app
+(`mcp_client`, like SleekAgent) reports what it noticed in another of the person's apps with
+`reportAppProblem(env, req, appId, { type, text, tool })`, and the issue is on that app.
+
 ## What the stand-in does
 
 | SKY call | Running on its own |

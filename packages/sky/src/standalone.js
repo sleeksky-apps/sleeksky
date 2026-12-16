@@ -182,6 +182,15 @@ async function agentApi(req, env, options, path, caller) {
       accounts: [],
     });
   }
+  // A problem the agent noticed in one of the apps (reportAppProblem): logged here; an issue on that app on the platform.
+  const rp = /^\/api\/app\/agent\/report\/([^/]+)$/.exec(path);
+  if (rp && req.method === "POST") {
+    if (!apps.some((a) => a.id === rp[1])) throw new HttpError("That app isn't one this person can use here.", 404);
+    const b = await readJson(req);
+    if (!["bug", "annoyance", "idea"].includes(b.type) || String(b.text || "").trim().length < 5) throw new HttpError("Send a type (bug, annoyance or idea) and what happened.");
+    console.log(`[sky] AI report on ${rp[1]} (${b.type}${b.tool ? `, ${b.tool}` : ""}) for ${caller.email}: ${String(b.text).trim()}`);
+    return json({ ok: true, id: "a_local" }, 201);
+  }
   const m = /^\/api\/app\/agent\/mcp\/([^/]+)(?:\/([a-z0-9-]{1,64}))?\/?$/.exec(path);
   if (!m || !["GET", "POST", "DELETE"].includes(req.method)) throw new HttpError("Not found", 404);
   const app = apps.find((a) => a.id === decodeURIComponent(m[1]));

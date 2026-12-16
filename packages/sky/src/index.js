@@ -284,9 +284,18 @@ export const signin = {
  * type: "bug" | "annoyance" | "idea"; text: what happened or what they'd like; page: where (path only is kept).
  * At most 5 per person per app per day (SkyError 429). Resolves to { ok, id }.
  */
-export function reportProblem(env, as, { type, text, page, browser } = {}) {
+export function reportProblem(env, as, { type, text, page, browser, from, tool } = {}) {
   if (!browser && as && typeof as === "object" && as.headers?.get) browser = as.headers.get("user-agent") || undefined;
-  return sky(env, "/api/app/issues/report", { method: "POST", body: { type, text, page, browser }, as });
+  return sky(env, "/api/app/issues/report", { method: "POST", body: { type, text, page, browser, ...(from === "ai" ? { from, tool } : {}) }, as });
+}
+
+/**
+ * An agent app (manifest mcp_client, like SleekAgent) reporting a problem it noticed in another of the person's apps:
+ * a tool that keeps failing, or something asked that the app can't do. The issue is on that app; an admin decides
+ * before anything is changed. As the person it was helping. 20 AI reports per app a day.
+ */
+export function reportAppProblem(env, as, appId, { type, text, tool } = {}) {
+  return sky(env, `/api/app/agent/report/${encodeURIComponent(appId)}`, { method: "POST", body: { type, text, tool }, as });
 }
 
 export const rolesChanged = (env) => sky(env, "/api/app/roles/changed", { method: "POST", body: {} });
