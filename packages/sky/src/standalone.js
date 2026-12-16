@@ -357,7 +357,7 @@ async function handle(req, env, options) {
     const b = await readJson(req);
     if (!["bug", "annoyance", "idea"].includes(b.type)) throw new HttpError("type is bug, annoyance or idea.");
     if (String(b.text || "").trim().length < 5) throw new HttpError("Say what happened, in a few words at least.");
-    const text = String(b.text).trim(), id = `r_local_${localReports.length + 1}`;
+    const text = String(b.text).trim(), id = `r_local_${localReports.length + 1}`, ref = `SKY-L${String(localReports.length + 1).padStart(4, "0")}`;
     // One picture, as on the platform: PNG, JPEG or WebP under 5 MB (kept here as sent; the platform re-encodes it).
     let image = null;
     if (b.image && b.from !== "ai") {
@@ -368,7 +368,7 @@ async function handle(req, env, options) {
     console.log(`[sky] report (${b.type}) from ${caller.email}${image ? " with an image" : ""}: ${text}`);
     const now = Date.now();
     // The platform classifies a report when it arrives and tells the person; here the first update is a fixed one.
-    localReports.unshift({ app: appIdOf(env), email: caller.email, id, type: b.type, text, sent_at: now, state: "open", fixed_in: null, reason: null, imageData: image,
+    localReports.unshift({ app: appIdOf(env), email: caller.email, id, ref, type: b.type, text, sent_at: now, state: "open", fixed_in: null, reason: null, imageData: image,
       updates: [{ at: now, message: "Thanks, we've received your report and will look at it. (Local stand-in: nobody works on reports here.)" }] });
     return json({ ok: true, id }, 201);
   }

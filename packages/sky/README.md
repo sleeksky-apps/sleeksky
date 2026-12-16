@@ -265,7 +265,8 @@ same complaint, at most 20 per app a day, and always wait for an admin before an
 `reportAppProblem(env, req, appId, { type, text, tool })`, and the issue is on that app.
 
 Show people what became of their reports with `myReports(env, req)`: their reports in this app, newest first, each
-`{ id, type, text, sent_at, state, fixed_in, reason, image, updates }`. `state` is `"open"`, `"fixed"` (only once your
+`{ id, ref, type, text, sent_at, state, fixed_in, reason, image, updates }`. `ref` (0.22.1+) is its short reference,
+like `SKY-HD73H`: show it so people can quote it, and the same reference appears in the commits that fix it. `state` is `"open"`, `"fixed"` (only once your
 app runs `fixed_in` or later, so it's true for them) or `"declined"` (`reason` is what the admin chose to share, else
 null). `updates` (0.22+) is what happened so far, `{ at, message }` oldest first, in plain words for them ("We found the
 cause … the fix will reach your app in the next update"): show them as a timeline. `image` is true when they attached
