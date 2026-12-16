@@ -111,5 +111,8 @@ test("reportAppProblem: only about an app the person can use", async () => {
 test("myReports: only for a signed-in person", async () => {
   const env = agent([]);
   assert.equal((await call(env, "/api/app/issues/mine")).status, 401);
-  assert.deepEqual(await (await call(env, "/api/app/issues/mine", await session(env))).json(), { reports: [] });
+  const t = await session(env);
+  assert.equal((await call(env, "/api/app/issues/report", t, { method: "POST", body: JSON.stringify({ type: "idea", text: "Export as CSV" }) })).status, 201);
+  const { reports } = await (await call(env, "/api/app/issues/mine", t)).json();
+  assert.equal(reports[0].text, "Export as CSV"); assert.equal(reports[0].state, "open");
 });

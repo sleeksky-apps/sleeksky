@@ -75,6 +75,8 @@ async function callerOf(env, req) {
   if (c.aud !== appIdOf(env)) throw new HttpError("That token is for another app.", 401, "user_invalid", { signin: true });
   return c;
 }
+// Reports sent here (reportProblem), newest first, kept in memory until the Worker restarts (myReports reads them).
+const localReports = [];
 // Extra address slugs per app id (/api/app/slugs), with the platform's rules (sky-controller src/core.ts appSlugsProblem).
 const appSlugs = new Map();
 const SLUG_RESERVED = new Set([
@@ -355,13 +357,15 @@ async function handle(req, env, options) {
     const b = await readJson(req);
     if (!["bug", "annoyance", "idea"].includes(b.type)) throw new HttpError("type is bug, annoyance or idea.");
     if (String(b.text || "").trim().length < 5) throw new HttpError("Say what happened, in a few words at least.");
-    console.log(`[sky] report (${b.type}) from ${caller.email}: ${String(b.text).trim()}`);
-    return json({ ok: true, id: "r_local" }, 201);
+    const text = String(b.text).trim(), id = `r_local_${localReports.length + 1}`;
+    console.log(`[sky] report (${b.type}) from ${caller.email}: ${text}`);
+    localReports.unshift({ app: appIdOf(env), email: caller.email, id, type: b.type, text, sent_at: Date.now(), state: "open", fixed_in: null, reason: null });
+    return json({ ok: true, id }, 201);
   }
-  // The person's reports (myReports): none are kept here, so the list is empty.
+  // The person's reports (myReports): this Worker's reports since it started, all still open (nobody works on them here).
   if (path === "/api/app/issues/mine" && m === "GET") {
     if (!caller) throw new HttpError("Sign in to see your reports.", 401, "user_required", { signin: true });
-    return json({ reports: [] });
+    return json({ reports: localReports.filter((r) => r.app === appIdOf(env) && r.email === caller.email).slice(0, 50).map(({ app, email, ...r }) => r) });
   }
   if (path === "/api/app/mail/send" && m === "POST") {
     const b = await readJson(req);
