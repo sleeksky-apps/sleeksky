@@ -358,6 +358,11 @@ async function handle(req, env, options) {
     console.log(`[sky] report (${b.type}) from ${caller.email}: ${String(b.text).trim()}`);
     return json({ ok: true, id: "r_local" }, 201);
   }
+  // The person's reports (myReports): none are kept here, so the list is empty.
+  if (path === "/api/app/issues/mine" && m === "GET") {
+    if (!caller) throw new HttpError("Sign in to see your reports.", 401, "user_required", { signin: true });
+    return json({ reports: [] });
+  }
   if (path === "/api/app/mail/send" && m === "POST") {
     const b = await readJson(req);
     const msg = appMessage(env, b);

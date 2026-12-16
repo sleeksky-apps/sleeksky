@@ -260,6 +260,11 @@ same complaint, at most 20 per app a day, and always wait for an admin before an
 (`mcp_client`, like SleekAgent) reports what it noticed in another of the person's apps with
 `reportAppProblem(env, req, appId, { type, text, tool })`, and the issue is on that app.
 
+Show people what became of their reports with `myReports(env, req)`: their reports in this app, newest first, each
+`{ id, type, text, sent_at, state, fixed_in, reason }`. `state` is `"open"`, `"fixed"` (only once your app runs
+`fixed_in` or later, so it's true for them) or `"declined"` (`reason` is what the admin chose to share, else null). A
+"Your reports" list, or a one-time "The problem you reported is fixed in 1.8.4" notice, is enough. Nothing is emailed.
+
 ## What the stand-in does
 
 | SKY call | Running on its own |

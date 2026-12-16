@@ -185,6 +185,9 @@ export interface SkyUsage {
 }
 /** A person's report of a problem or an idea: an issue for SleekSky to look at. Needs the person (as: their request). 5 a day each. */
 export function reportProblem(env: SkyEnv, as: SkyAs, report: { type: "bug" | "annoyance" | "idea"; text: string; page?: string; browser?: string; /** The app's own assistant noticed it (merged with repeats; always needs an admin's approval). */ from?: "ai"; tool?: string }): Promise<{ ok: true; id: string }>;
+export type MyReport = { id: string; type: "bug" | "annoyance" | "idea"; text: string; sent_at: number; state: "open" | "fixed" | "declined"; fixed_in: string | null; reason: string | null };
+/** The person's own reports in this app and what became of them (fixed only once this app runs the fix). */
+export function myReports(env: SkyEnv, as: SkyAs): Promise<MyReport[]>;
 /** An agent app reporting a problem it noticed in another of the person's apps (issue on that app, source ai). */
 export function reportAppProblem(env: SkyEnv, as: SkyAs, appId: string, report: { type: "bug" | "annoyance" | "idea"; text: string; tool?: string }): Promise<{ ok: true; id: string }>;
 export function skyUsage(env: any, opts?: { as?: Request | string | null }): Promise<SkyUsage>;

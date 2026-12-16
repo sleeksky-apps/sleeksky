@@ -290,6 +290,13 @@ export function reportProblem(env, as, { type, text, page, browser, from, tool }
 }
 
 /**
+ * The signed-in person's own reports in this app and what became of them, newest first: state "open", "fixed" (only
+ * once this app runs fixed_in or later) or "declined" (reason: what the admin chose to share, or null). Show them in a
+ * "Your reports" list, or tell the person once when one is fixed.
+ */
+export const myReports = (env, as) => sky(env, "/api/app/issues/mine", { as }).then((r) => r.reports);
+
+/**
  * An agent app (manifest mcp_client, like SleekAgent) reporting a problem it noticed in another of the person's apps:
  * a tool that keeps failing, or something asked that the app can't do. The issue is on that app; an admin decides
  * before anything is changed. As the person it was helping. 20 AI reports per app a day.

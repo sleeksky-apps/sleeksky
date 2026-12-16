@@ -107,3 +107,9 @@ test("reportAppProblem: only about an app the person can use", async () => {
   assert.equal((await post("other", { type: "bug", text: "move_task fails" })).status, 404);
   assert.equal((await post("tasks", { type: "bug", text: "move_task fails", tool: "move_task" })).status, 201);
 });
+
+test("myReports: only for a signed-in person", async () => {
+  const env = agent([]);
+  assert.equal((await call(env, "/api/app/issues/mine")).status, 401);
+  assert.deepEqual(await (await call(env, "/api/app/issues/mine", await session(env))).json(), { reports: [] });
+});
