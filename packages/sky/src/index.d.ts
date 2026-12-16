@@ -183,6 +183,8 @@ export interface SkyUsage {
   byPerson: { user: number | string; name: string; email: string | null; cost: number; calls: number }[];
   daily: { day: number; cost: number }[];
 }
+/** A person's report of a problem or an idea: an issue for SleekSky to look at. Needs the person (as: their request). 5 a day each. */
+export function reportProblem(env: SkyEnv, as: SkyAs, report: { type: "bug" | "annoyance" | "idea"; text: string; page?: string; browser?: string }): Promise<{ ok: true; id: string }>;
 export function skyUsage(env: any, opts?: { as?: Request | string | null }): Promise<SkyUsage>;
 
 /** One app in the switcher list. url opens it (signed in, through the platform's sign-in where it has one). */

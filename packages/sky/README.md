@@ -238,6 +238,22 @@ await mcpConnections.revoke(env, id, email);  // disconnect one
 `mcpIdentity` trusts the headers only on the platform (`APP_ID`) or behind `withSky({ mcp })`, which plays the
 platform's part when the app runs on its own (see **MCP** below). See the platform docs (MCP) for the manifest block.
 
+## Reports from people (`reportProblem`)
+
+Give people a way to tell you something's wrong, or what they'd like: a "Report a problem" item in your app's menu
+that posts to your Worker, which calls
+
+```js
+import { reportProblem } from "@sleeksky/sky";
+await reportProblem(env, req, { type: "bug", text, page }); // type: "bug" | "annoyance" | "idea"
+```
+
+It needs the person signed in (`req`, or their token). The report goes to SleekSky's issues list with your app's
+release and git commit (publish from a committed checkout). Obvious bugs may get a fix as a pull request on your repo;
+anything else is looked at by people first. At most 5 per person per app a day (`SkyError` 429); text 5 to 4000
+characters; only the path of `page` is kept; `browser` defaults to the request's user agent. Running on its own, the
+stand-in checks the same and logs the report.
+
 ## What the stand-in does
 
 | SKY call | Running on its own |

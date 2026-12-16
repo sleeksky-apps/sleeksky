@@ -88,3 +88,14 @@ test("an unknown app, a wrong secret, an app that isn't running", async () => {
   assert.equal(down.status, 502);
   assert.match((await down.json()).error, /isn't answering/);
 });
+
+test("reportProblem: only for a signed-in person, with a type and some text", async () => {
+  const env = agent([]);
+  const post = (token, body) => call(env, "/api/app/issues/report", token, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  assert.equal((await post(null, { type: "bug", text: "Saving fails" })).status, 401);
+  const tok = await session(env);
+  assert.equal((await post(tok, { type: "feature", text: "Saving fails" })).status, 400);
+  const ok = await post(tok, { type: "bug", text: "Saving a task fails" });
+  assert.equal(ok.status, 201);
+  assert.equal((await ok.json()).ok, true);
+});

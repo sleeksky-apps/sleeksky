@@ -340,6 +340,15 @@ async function handle(req, env, options) {
   // Mail from the app, with the platform's checks and limits so an app behaves the same in both places. On the
   // platform, transactional mail comes from noreply+<subdomain>@mail.sleeksky.app and conversational mail from
   // <from>--<subdomain>@sleeksky.app; here, from MAIL_FROM and <from>@MAIL_CONVERSATION_DOMAIN (or through options.mail).
+  // A person's report (reportProblem): on the platform it becomes an issue on admin.sleeksky.com. Here it's only logged.
+  if (path === "/api/app/issues/report" && m === "POST") {
+    if (!caller) throw new HttpError("Sign in to send a report.", 401, "user_required", { signin: true });
+    const b = await readJson(req);
+    if (!["bug", "annoyance", "idea"].includes(b.type)) throw new HttpError("type is bug, annoyance or idea.");
+    if (String(b.text || "").trim().length < 5) throw new HttpError("Say what happened, in a few words at least.");
+    console.log(`[sky] report (${b.type}) from ${caller.email}: ${String(b.text).trim()}`);
+    return json({ ok: true, id: "r_local" }, 201);
+  }
   if (path === "/api/app/mail/send" && m === "POST") {
     const b = await readJson(req);
     const msg = appMessage(env, b);

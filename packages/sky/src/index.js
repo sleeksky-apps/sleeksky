@@ -277,4 +277,16 @@ export const signin = {
   disallow: (env, email, { as } = {}) => sky(env, "/api/app/signin/disallow", { as, method: "POST", body: { email } }),
 };
 /** Tell the platform the app's roles changed, so it fetches GET /_sky/roles again. */
+/**
+ * A person's report of a problem or an idea, sent from the app (docs: reportProblem in the README). It goes to the
+ * platform's issues list with the app's release and git commit; obvious bugs may be fixed by SleekSky's issues worker,
+ * everything else is looked at by people first. Needs the person signed in (`as`: the request, or their token).
+ * type: "bug" | "annoyance" | "idea"; text: what happened or what they'd like; page: where (path only is kept).
+ * At most 5 per person per app per day (SkyError 429). Resolves to { ok, id }.
+ */
+export function reportProblem(env, as, { type, text, page, browser } = {}) {
+  if (!browser && as && typeof as === "object" && as.headers?.get) browser = as.headers.get("user-agent") || undefined;
+  return sky(env, "/api/app/issues/report", { method: "POST", body: { type, text, page, browser }, as });
+}
+
 export const rolesChanged = (env) => sky(env, "/api/app/roles/changed", { method: "POST", body: {} });
