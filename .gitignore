@@ -1,3 +1,6 @@
 node_modules/
 .DS_Store
 *.tgz
+
+# Claude Code: local memory and settings
+.claude/memory/
