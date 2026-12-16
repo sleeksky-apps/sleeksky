@@ -139,6 +139,8 @@ export async function publish(args, { controller, token }) {
     if (existsSync(f)) { try { skyVersion = JSON.parse(readFileSync(f, "utf8")).version || null; } catch { /* unreadable */ } break; }
     if (resolve(d, "..") === d) break;
   }
+  // The git repo ("org/name") and commit it was built from, so each app's logs say where its code lives.
+  const git = gitSource(app);
   // Release notes, shown in the console and to the app's users (releaseNotes in @sleeksky/sky): --notes "A|B", or the
   // app's CHANGELOG.md section for this version.
   let notes = String(args.notes || "").split("|").map((x) => x.trim()).filter(Boolean);
@@ -152,12 +154,26 @@ export async function publish(args, { controller, token }) {
     json: {
       notes: notes.join("\n"), dataNote: args["data-note"] || null, security: !!args.security, notDestructive: !!args["not-destructive"], content: !!args.content, breaking,
       migrations, mainModule: main, modules, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags || [],
-      manifest, assets: manifest.assets ? assets : null, skyVersion,
+      manifest, assets: manifest.assets ? assets : null, skyVersion, gitRepo: git.repo, gitCommit: git.commit,
     },
   });
   console.log(`${manifest.name} ${version} published to dev on ${controller}${body.message ? `. ${body.message}` : "."}`);
   if (body.warning) for (const w of String(body.warning).split("\n")) console.warn(`Warning: ${w}`);
   console.log(`Accounts on the dev channel get it now. Promote it with: sleeksky promote ${version} --to stg`);
+}
+
+/**
+ * The app's git origin as "org/name" (GitHub, GitLab or any host; https or ssh remotes) and its HEAD commit. Nulls when
+ * the folder isn't a git repo or has no origin. A commit with uncommitted changes gets "-dirty".
+ */
+export function gitSource(dir) {
+  const git = (...a) => { try { return execFileSync("git", a, { cwd: dir, stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return ""; } };
+  return { repo: repoName(git("remote", "get-url", "origin")), commit: git("rev-parse", "HEAD") ? git("rev-parse", "HEAD") + (git("status", "--porcelain") ? "-dirty" : "") : null };
+}
+/** "git@github.com:org/name.git", "https://github.com/org/name", "ssh://git@host/org/name.git" → "org/name". */
+export function repoName(url) {
+  const m = /[:/]([^/:]+\/[^/]+?)(?:\.git)?\/?$/.exec(String(url || "").trim());
+  return m ? m[1] : null;
 }
 
 /**
