@@ -1,0 +1,57 @@
+# Tests every push and pull request. On main, publishes to npm every package whose package.json version isn't on
+# npm yet, in order: cli, sky, create-app, sleeksky. Raising a version is the release; a package whose version is
+# already on npm is skipped, so nothing is ever republished.
+#
+# Auth: npm trusted publishing (OIDC), no token. Each package on npmjs.com › Settings › Trusted publisher:
+# GitHub Actions, organization sleeksky-apps, repository sleeksky, workflow publish.yml, environment npm.
+name: Test and publish
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test @sleeksky/cli
+        run: cd packages/cli && node --test test/*.test.js
+      - name: Test @sleeksky/sky
+        run: cd packages/sky && node --test test/*.test.js
+      - name: Check every package packs
+        run: for p in packages/*/; do (cd "$p" && npm pack --dry-run >/dev/null); done
+
+  publish:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: npm
+    concurrency:
+      group: npm-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Use an npm that supports trusted publishing
+        run: npm install -g npm@latest
+      - name: Publish new versions
+        run: |
+          packages=$(scripts/unpublished.sh)
+          if [ -z "$packages" ]; then echo "Nothing new to publish."; exit 0; fi
+          for p in $packages; do
+            echo "::group::Publishing packages/$p"
+            (cd "packages/$p" && npm publish --access public)
+            echo "::endgroup::"
+          done
