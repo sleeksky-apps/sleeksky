@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "sleeksky": {
+      "source": { "source": "github", "repo": "sleeksky-apps/plugins" }
+    }
+  },
+  "enabledPlugins": {
+    "sleeksky@sleeksky": true
+  }
+}
