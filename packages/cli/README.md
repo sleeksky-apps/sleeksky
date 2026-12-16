@@ -18,7 +18,7 @@ days, keeping the sign-in in `~/.sleeksky/credentials.json` (readable by you onl
 
 Commands:
 
-- Git source: publish sends the app folder's `origin` remote as `org/name` and its HEAD commit (marked `-dirty` with uncommitted changes). The platform shows them, with the version, on every line of the app's logs.
+- Git source: publish sends the app folder's `origin` remote as `org/name` and its HEAD commit (marked `-dirty` with uncommitted changes, and publish lists those files). The platform shows them, with the version, on every line of the app's logs.
 - Release notes: `--notes "A|B"`, or else the app's `CHANGELOG.md` section for the version (`## 1.2.0`, `## [1.2.0] - 2026-12-10`), one note per list item. A release without notes publishes with a warning. Apps show them to their users with `releaseNotes(env)` from `@sleeksky/sky`.
 - `sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--content]`: publish the
   `version` in `sleeksky.json` to the **dev** channel. Build the app (the `release.build` command in `sleeksky.json`), bundle it with Wrangler, upload it and register the

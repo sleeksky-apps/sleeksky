@@ -168,7 +168,10 @@ export async function publish(args, { controller, token }) {
  */
 export function gitSource(dir) {
   const git = (...a) => { try { return execFileSync("git", a, { cwd: dir, stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return ""; } };
-  return { repo: repoName(git("remote", "get-url", "origin")), commit: git("rev-parse", "HEAD") ? git("rev-parse", "HEAD") + (git("status", "--porcelain") ? "-dirty" : "") : null };
+  const head = git("rev-parse", "HEAD"), changed = head ? git("status", "--porcelain") : "";
+  // Say which files, so a build that changes tracked files (a rewritten lockfile, generated code) can be fixed.
+  if (changed) console.error(`Uncommitted changes, so the commit is recorded as ${head.slice(0, 7)}-dirty:\n${changed.split("\n").slice(0, 10).map((l) => "  " + l).join("\n")}`);
+  return { repo: repoName(git("remote", "get-url", "origin")), commit: head ? head + (changed ? "-dirty" : "") : null };
 }
 /** "git@github.com:org/name.git", "https://github.com/org/name", "ssh://git@host/org/name.git" → "org/name". */
 export function repoName(url) {
