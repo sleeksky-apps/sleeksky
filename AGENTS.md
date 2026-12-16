@@ -15,3 +15,7 @@ Plan: `claude-artifacts/PLAN-release-channels.md` (in `play/sleeksky`). Rules in
 - **Release notes** for a GA release cover everything since the previous GA release; write them when promoting to GA.
 
 `@sleeksky/cli` carries these: `publish` goes to dev and checks destructive migrations need a MAJOR version; `promote` moves a release forward. Keep its help text and README in step with the rules.
+
+## Claude's memory
+
+Claude Code keeps this repo's memory in `.claude/memory/` (set by `autoMemoryDirectory` in `.claude/settings.local.json`). Both are ignored by git, so memory stays on this machine. Rules everyone should follow belong in this file, not in memory.
