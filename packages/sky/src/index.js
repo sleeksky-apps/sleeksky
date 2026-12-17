@@ -12,7 +12,8 @@ const ORIGIN = "https://sky";
 export class SkyError extends Error {
   constructor(message, status = 502, data = {}) {
     super(message);
-    this.name = "SkyError";
+    // The code in the name, so logs and skip rules on the Issues page can tell errors apart: SkyError[platform_timeout].
+    this.name = data?.code ? `SkyError[${data.code}]` : "SkyError";
     this.status = status;
     this.data = data;
     /** user_required, user_expired, user_invalid, user_forbidden (docs/sky-users.md), or another of the platform's codes. */
@@ -21,6 +22,9 @@ export class SkyError extends Error {
     this.action = data?.action ?? null;
   }
 }
+
+/** Whether a call failed because the platform didn't answer (platform_timeout) or couldn't be reached (platform_unreachable). */
+export const isPlatformDown = (e) => e instanceof SkyError && (e.code === "platform_timeout" || e.code === "platform_unreachable");
 
 /** The token to send for `as`: a request (its session cookie or MCP token), a token string, or nothing (as the app). */
 function asToken(as) {
@@ -53,8 +57,13 @@ export async function sky(env, path, { method, body, timeout = 8_000, as } = {})
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeout),
     });
-  } catch {
-    throw new SkyError("Couldn't reach the platform right now. Please try again in a minute.", 503);
+  } catch (e) {
+    const timedOut = e?.name === "TimeoutError";
+    const err = timedOut
+      ? new SkyError(`The platform didn't answer within ${timeout / 1000}s. Please try again in a minute.`, 504, { code: "platform_timeout" })
+      : new SkyError("Couldn't reach the platform right now. Please try again in a minute.", 503, { code: "platform_unreachable" });
+    err.cause = e;
+    throw err;
   }
   noteRenewal(as, res);
   const data = await res.json().catch(() => ({}));
@@ -147,7 +156,8 @@ export async function skyInfo(env) {
     asking ??= sky(env, "/api/app/init")
       .then((d) => { info = { at: Date.now(), ttl: Number(d.ttl) || 300, data: d }; })
       .catch((e) => {
-        console.error(`[sky] init: ${e.message}`);
+        // The platform briefly out of reach is no bug in the app: a warning, which never becomes an issue.
+        (isPlatformDown(e) ? console.warn : console.error)(`[sky] init: ${e.message}`);
         info = info ? { ...info, at: Date.now() - info.ttl * 1000 + 60_000 } : { at: Date.now(), ttl: 60, data: null };
       })
       .finally(() => { asking = null; });

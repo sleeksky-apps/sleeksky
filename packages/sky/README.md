@@ -60,7 +60,7 @@ const clear = await skySignOut(env, req);      // ends the session; Set-Cookie t
 
 Each interface has a mode, `none`, `optional` or `required`; `sky.users` in `sleeksky.json` can raise it, e.g.
 `"sky": { "users": { "services.openrouter": { "mode": "required" } } }`. A call refused for its person throws a
-`SkyError` with `code` (`user_required`, `user_expired`, `user_invalid`, `user_forbidden`) and `action`. A bad token
+`SkyError` with `code` (`user_required`, `user_expired`, `user_invalid`, `user_forbidden`; and for any call `platform_timeout` (504, no answer within `timeout`) or `platform_unreachable` (503), with the original error as `cause`; `isPlatformDown(e)` tells those two apart, and they are worth a `console.warn`, not `console.error`, since only errors become issues) and `action`. The error's `name` carries the code: `SkyError[platform_timeout]`. A bad token
 is never treated as a call from the app. Sessions renew themselves: `withSky` writes the renewed cookie on the
 response (or use `renewedSessionCookie(req)`).
 

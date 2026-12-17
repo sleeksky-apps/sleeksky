@@ -83,10 +83,13 @@ export interface SkyWho {
   session?: { value: string; expires_at: number };
 }
 
+/** Whether a call failed because the platform didn't answer in time or couldn't be reached: log it with console.warn, not console.error. */
+export function isPlatformDown(e: unknown): boolean;
+
 export class SkyError extends Error {
   status: number;
   data: Record<string, unknown>;
-  /** user_required, user_expired, user_invalid, user_forbidden, or another of the platform's codes. */
+  /** user_required, user_expired, user_invalid, user_forbidden, platform_timeout (504: no answer in time), platform_unreachable (503: the call failed), or another of the platform's codes. */
   code: string | null;
   action: { signin?: boolean; reconnect?: boolean; [k: string]: unknown } | null;
   constructor(message: string, status?: number, data?: Record<string, unknown>);
