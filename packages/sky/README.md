@@ -128,6 +128,31 @@ With `"users_endpoint": true` in `sleeksky.json`, the platform tells your app ab
 - Keep your join-on-sign-in: the push can fail (the platform retries), and the app must still let its team in. Run `applyTeam` with the sign-in answer's `team` too.
 - Locally: `POST https://sky/_standalone/users` with `{ "op": "upsert", "user": { "email": "...", "role": "owner" }, "team": {...} }` on the SKY binding (or `callSkyUsers(origin, await skyCallKey(env, true), user, { op, team })` from `@sleeksky/sky/standalone`) calls your app's `/_sky/users` at `APP_URL` (default: the address the app was last served on locally, else `http://localhost:8787`), signed. Off the platform, `OWNER_EMAILS` are the team (owners) and everyone else is your own user.
 
+## Payments (`payments` binding, `POST /_sky/payments`)
+
+Ask for it in `sleeksky.json`: `"platform_bindings": [{ "type": "payments", "binding": "PAYMENTS" }]`. The owner connects
+Stripe once in the console (Account › Payments); every app on the account takes payments with it, and until then (or on
+the dev release channel) in test mode on the platform's test account. You build the checkout; the platform holds the
+keys and passes the calls to Stripe on the connected account.
+
+```js
+const pi = await env.PAYMENTS.stripe("POST", "/payment_intents", { amount: 2500, currency: "usd", metadata: { order: id } }, { idempotencyKey: id });
+if (pi.error) throw new Error(pi.error.message);
+const { publishableKey, stripeAccount } = await env.PAYMENTS.client(); // Stripe(publishableKey, { stripeAccount }) in the browser
+const s = await env.PAYMENTS.status(); // { connected, test_mode, charges_enabled, manage_url, change_url, … }
+```
+
+- Allowed: PaymentIntents, SetupIntents, Checkout Sessions, Payment Links, Customers, Products, Prices, Subscriptions,
+  Invoices, Coupons, Promotion codes, Refunds, Tax calculations and transactions; reading Charges, Balance transactions
+  and Disputes. Never accounts, payouts, transfers, webhooks or fees. Answers are Stripe's objects, or `{ error }`.
+- Only your app's own objects: the platform adds `metadata.sky_app` to everything you create and refuses calls on
+  others' (customers are shared, read-only, by the account's apps). Lists only return yours.
+- Events: `withSky(app, { payments: { onEvent(env, { type, event, livemode }) } })`. `stripe_event` is a verified Stripe
+  event about one of your objects; `connection_changed` says the app's Stripe changed (its new `status()`). Answer
+  without throwing once handled: anything else is retried for up to 3 days, so key your work on `event.id`.
+- Off the platform: put `STRIPE_TEST_SECRET_KEY` (and `STRIPE_TEST_PUBLISHABLE_KEY`) in `.dev.vars` and `env.PAYMENTS`
+  is a stand-in on your own Stripe test account (no allowlist; Stripe's own events don't reach the app).
+
 ## Shared files (account, package, user)
 
 An R2 binding with a `scope` in `sleeksky.json` is a folder shared with the package's other apps (the platform's

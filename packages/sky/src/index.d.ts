@@ -208,3 +208,36 @@ export function myApps(env: any, as: Request | string): Promise<{ account: { id:
 
 /** Release notes for a "What's new" page: releases up to the running version, newest first. */
 export function releaseNotes(env: any, opts?: { limit?: number }): Promise<{ version: string | null; releases: ReleaseNote[] }>;
+
+// ---------------------------------------------------------------- payments (platform binding)
+
+/** Stripe's error, as Stripe sent it (or the platform's refusal: code sky_not_allowed, sky_charges_disabled, sky_not_connected). */
+export type StripeErrorBody = { error: { type: string; code?: string; message: string; status: number; decline_code?: string; param?: string } };
+
+/**
+ * sleeksky.json `platform_bindings: [{ type: "payments", binding: "PAYMENTS" }]`: Stripe on the Stripe account the
+ * owner connected in the console (Account › Payments), or test mode on the platform's test account until then.
+ * Allowed: PaymentIntents, SetupIntents, Checkout Sessions, Payment Links, Customers and payment methods, Products,
+ * Prices, Subscriptions, Invoices, Coupons, Promotion codes, Refunds, Tax calculations and transactions, and reading
+ * Charges, Balance transactions and Disputes, on the app's own objects (metadata.sky_app, which the platform sets).
+ */
+export interface PaymentsBinding {
+  /** One Stripe API call, e.g. stripe("POST", "/payment_intents", { amount: 1200, currency: "usd" }). Stripe's object, or { error }. */
+  stripe<T = any>(method: "GET" | "POST" | "DELETE", path: string, params?: Record<string, unknown>, opts?: { idempotencyKey?: string }): Promise<T | StripeErrorBody>;
+  /** For Stripe.js in the browser: Stripe(publishableKey, { stripeAccount }). */
+  client(): Promise<{ publishableKey: string | null; stripeAccount: string | null; livemode: boolean }>;
+  /** Where the app's Stripe stands, and the console links to connect or change it. */
+  status(): Promise<PaymentsStatus>;
+}
+export type PaymentsStatus = {
+  connected: boolean; livemode: boolean; test_mode: boolean;
+  status: "not_connected" | "pending" | "restricted" | "paused" | "connected";
+  charges_enabled: boolean; payouts_enabled: boolean; name: string | null; stripe_account: string | null;
+  manage_url: string | null; change_url: string | null;
+};
+/** POST /_sky/payments: withSky's payments.onEvent gets these. stripe_event: a verified Stripe event for one of the app's objects. */
+export type PaymentsEvent =
+  | { type: "stripe_event"; event: { id: string; type: string; data: { object: any }; account?: string; livemode: boolean }; livemode: boolean }
+  | { type: "connection_changed"; event: PaymentsStatus; livemode: boolean };
+/** withSky's payments option. Retried for up to 3 days until it returns (or throws); be idempotent on event.id. */
+export type PaymentsHandler = { onEvent(env: any, e: PaymentsEvent, ctx?: ExecutionContext): Promise<void | { ok: false; error: string }> | void };

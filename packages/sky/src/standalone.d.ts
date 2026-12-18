@@ -105,7 +105,7 @@ export interface PhoneSpec { sms?: boolean; voice?: boolean; endpoint?: string; 
  * Wrap the app's default export. Locally (DEV_SIGNIN=1 or SKY_LOCAL=1) it also serves the local console at
  * /_sky/local: pass email and phone (sleeksky.json's) so it can send the app mail, texts and call events.
  */
-export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string; mcp?: McpSpec; r2?: { binding: string; scope?: string; access?: string }[]; package?: string; users?: SkyUsersHandler; roles?: Roles; email?: EmailSpec | null; phone?: PhoneSpec | null }): ExportedHandler<any>;
+export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string; mcp?: McpSpec; r2?: { binding: string; scope?: string; access?: string }[]; package?: string; users?: SkyUsersHandler; roles?: Roles; email?: EmailSpec | null; phone?: PhoneSpec | null; payments?: import("./index").PaymentsHandler }): ExportedHandler<any>;
 export { applyTeam, mayChangeRole, rolesAnswer, startingRole, teamValue } from "./index";
 import type { Team, Roles } from "./index";
 export { signSkyCall, verifySkyCall, SIGNATURE_HEADER } from "./index";

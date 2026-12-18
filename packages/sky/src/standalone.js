@@ -18,6 +18,7 @@
 //   (CONSOLE_URL/auth), refuses outside requests to /_sky/*, and runs sleeksky.json schedules from a cron. On the
 //   platform (APP_ID set) it changes nothing.
 
+import { PAYMENTS_PATH, paymentsStandin, servePayments } from "./payments.js";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { scopeSql } from "./scope-sql.js";
 import { CONNECT_PATH, ConnError, connectPage, connectionsApi } from "./connections.js";
@@ -597,6 +598,8 @@ function withRenewal(req, res) {
 
 const CONSOLE = "/_sky/console";
 const USERS_PATH = "/_sky/users";
+/** Off the platform, an app that uses payments gets the test-key stand-in as env.PAYMENTS unless it's bound itself. */
+const withPayments = (env) => (env.PAYMENTS || !(env.STRIPE_TEST_SECRET_KEY || env.PAYMENTS_STANDIN) ? env : { ...env, PAYMENTS: paymentsStandin(env) });
 const ROLES_PATH = "/_sky/roles";
 const HANDLERS = ["queue", "email", "tail", "trace", "tailStream"];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -730,15 +733,18 @@ const everyMinutes = (every) => {
  *   Pass sleeksky.json's `email` and `phone` for mail and phone events to reach the app.
  * - Off the platform, env.SKY_CALL_KEY is set when it isn't (derived from SKY_SECRET, or the development secret), as
  *   the platform sets it, so the app can check signed calls into /_sky/* the same way.
- * Options: { schedules, secrets, name, mcp, users, roles, email, phone } (name: shown on the sign-in page; default APP_NAME).
+ * - With `payments` ({ onEvent(env, { type, event, livemode }) }), it serves POST /_sky/payments (signed): Stripe events
+ *   for the app's own objects (type stripe_event) and changes to its Stripe connection (connection_changed). Off the
+ *   platform, env.PAYMENTS is a stand-in on STRIPE_TEST_SECRET_KEY (payments.js paymentsStandin) when it isn't bound.
+ * Options: { schedules, secrets, name, mcp, users, roles, email, phone, payments } (name: shown on the sign-in page; default APP_NAME).
  * On the platform (APP_ID set) the app's handlers are called unchanged.
  */
-export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [], package: pkg, users, roles, email, phone } = {}) {
+export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [], package: pkg, users, roles, email, phone, payments } = {}) {
   // Shared folders (resources.r2 with a scope) on local buckets, with the platform's rules (shared-local.js).
   const local = (env) => wrapShared(env, r2, pkg || "local");
   // The env the app gets off the platform: random secrets, SKY_CALL_KEY and CONSOLE_URL filled in.
   const prepared = async (env, url) => {
-    env = await withSecrets(env, secrets, isLocal(url));
+    env = withPayments(await withSecrets(env, secrets, isLocal(url)));
     return env.CONSOLE_URL ? env : { ...env, CONSOLE_URL: url.origin + CONSOLE };
   };
   // The local console's calls into the app, made the way the platform makes them (local.js).
@@ -761,6 +767,7 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [],
         const r = new Request(url.origin + path, { method, headers, ...(method === "GET" ? {} : { body }) });
         if (path === USERS_PATH) return serveUsers(r, env, users, key);
         if (path === ROLES_PATH) return serveRoles(r, roles, key);
+        if (path === PAYMENTS_PATH) return servePayments(r, withPayments(env), payments, key, ctx);
         return app.fetch(r, local(await prepared(env, url)), ctx);
       }),
       run: (path) => timed(async () => app.fetch(new Request(url.origin + path, { method: "POST" }), local(await prepared(env, url)), ctx)),
@@ -773,6 +780,8 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [],
       if (url.pathname === USERS_PATH) return serveUsers(req, env, users, await skyCallKey(env, isLocal(url)));
       // The app's roles for team members, for the console's "add to team" (sky-call.js serveRoles).
       if (url.pathname === ROLES_PATH) return serveRoles(req, roles, await skyCallKey(env, isLocal(url)));
+      // Stripe events and connection changes for the payments binding (payments.js): signed, and only with a handler.
+      if (url.pathname === PAYMENTS_PATH) return servePayments(req, env.APP_ID ? env : withPayments(env), payments, await skyCallKey(env, isLocal(url)), ctx);
       if (env.APP_ID) return withRenewal(req, await app.fetch(req, env, ctx));
       // Locally, links and the console's address follow the port the app is served on.
       if (isLocal(url)) await seeOrigin(env, url.origin);
