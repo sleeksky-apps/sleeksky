@@ -52,7 +52,7 @@ export function paymentsStandin(env) {
   const noKey = { error: { type: "invalid_request_error", code: "sky_not_connected", status: 503, message: "Payments off the platform need STRIPE_TEST_SECRET_KEY (sk_test_…) in .dev.vars." } };
   return {
     async status() {
-      return { connected: false, livemode: false, test_mode: true, status: "not_connected", charges_enabled: !!secret, payouts_enabled: false, name: null, stripe_account: null, manage_url: null, change_url: null };
+      return { connected: false, livemode: false, test_mode: true, status: "not_connected", charges_enabled: !!secret, payouts_enabled: false, name: null, stripe_account: null, manage_url: null, change_url: null, connect_url: null };
     },
     async client() { return { publishableKey: publishable, stripeAccount: null, livemode: false }; },
     async stripe(method, path, params = {}, opts = {}) {

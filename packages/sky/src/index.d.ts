@@ -234,6 +234,8 @@ export type PaymentsStatus = {
   status: "not_connected" | "pending" | "restricted" | "paused" | "connected";
   charges_enabled: boolean; payouts_enabled: boolean; name: string | null; stripe_account: string | null;
   manage_url: string | null; change_url: string | null;
+  /** "Connect Stripe": straight to Stripe's sign-in when the person may connect and the account has none yet, else Account › Payments. Add `&return=<a page of this app>` (https, one of its own addresses) to come back there with `?stripe=connected` or what went wrong. Null locally. */
+  connect_url?: string | null;
 };
 /** POST /_sky/payments: withSky's payments.onEvent gets these. stripe_event: a verified Stripe event for one of the app's objects. */
 export type PaymentsEvent =
