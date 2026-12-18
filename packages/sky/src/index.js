@@ -143,25 +143,27 @@ export function renewedSessionCookie(req) {
 export { SESSION_COOKIE, TOKEN_HEADER, sessionCookie, tokenOf } from "./users.js";
 
 let info = null; // { at, ttl, data }
-let asking = null;
 
 /**
  * What the platform says about this app (GET /api/app/init): who it is, the services it may use, the AI allowance and
  * its storage state. Cached in this isolate for the `ttl` it gives. If it can't be reached, the last answer is kept
  * (or null) and it's asked again after a minute.
+ *
+ * Only the answer (plain data) is shared between requests, never the call in flight: Workers drop a promise settled
+ * after the request that made it ended, so a request waiting on another request's call would fail. When the cache is
+ * stale, each request asks for itself.
  */
 export async function skyInfo(env) {
   if (!env?.SKY) return null;
   if (!info || Date.now() - info.at > info.ttl * 1000) {
-    asking ??= sky(env, "/api/app/init")
-      .then((d) => { info = { at: Date.now(), ttl: Number(d.ttl) || 300, data: d }; })
-      .catch((e) => {
-        // The platform briefly out of reach is no bug in the app: a warning, which never becomes an issue.
-        (isPlatformDown(e) ? console.warn : console.error)(`[sky] init: ${e.message}`);
-        info = info ? { ...info, at: Date.now() - info.ttl * 1000 + 60_000 } : { at: Date.now(), ttl: 60, data: null };
-      })
-      .finally(() => { asking = null; });
-    await asking;
+    try {
+      const d = await sky(env, "/api/app/init");
+      info = { at: Date.now(), ttl: Number(d.ttl) || 300, data: d };
+    } catch (e) {
+      // The platform briefly out of reach is no bug in the app: a warning, which never becomes an issue.
+      (isPlatformDown(e) ? console.warn : console.error)(`[sky] init: ${e.message}`);
+      info = info ? { ...info, at: Date.now() - info.ttl * 1000 + 60_000 } : { at: Date.now(), ttl: 60, data: null };
+    }
   }
   return info?.data ?? null;
 }
