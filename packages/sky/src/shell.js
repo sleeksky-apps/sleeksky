@@ -1,115 +1,63 @@
-// @sleeksky/sky/shell: the SleekSky mobile app, for an app's pages (browser code, not the Worker).
+// @sleeksky/sky/shell: talk to the SleekSky mobile app from an app's pages (browser code, not the Worker).
 //
-// In the SleekSky app for iOS and Android every page gets `window.SleekShell` (shared/bridge.js in sky-mobile). These
-// wrappers call it there and fall back to the browser's own behaviour everywhere else, so pages can call them
-// unconditionally. Without any of this, the shell already lifts its loading screen once the page settles, sends Back
-// to open dialogs first, opens <a download> and blob: links natively and reads the theme from <meta name="theme-color">;
-// these calls make each of those exact.
+// A thin, generic channel over window.SleekShell, which the app injects into every page: call(name, args) sends a
+// request, on(event, fn) listens. New features in the app are new names, not new versions of this package; has(name)
+// says whether this build of the app supports one. Outside the app call() rejects with code "unavailable" and on() is a
+// no-op. The names the app understands are listed in its spec and in the package README ("The mobile app").
 
 const bridge = () => (typeof window !== "undefined" && window.SleekShell && window.SleekShell.isShell ? window.SleekShell : null);
 
 /** True inside the SleekSky mobile app. */
 export const isShell = () => !!bridge();
 
-/** 'ios' | 'android' inside the app, else null. */
+/** "ios" | "android" inside the app, else null. */
 export const platform = () => bridge()?.platform ?? null;
 
-/** The first screen has rendered: the app lifts its loading screen now. Call it once, after the first real render. */
-export function ready() {
-  bridge()?.ready?.();
-}
+/** Whether this build of the app understands call(name). */
+export const has = (name) => !!bridge()?.features?.includes(name);
 
 /**
- * The native share sheet. files: File/Blob objects, or { name, type, data: Blob | base64 string }.
- * In a browser: navigator.share when it can share this, else the URL (or text) is copied to the clipboard.
- * Resolves to "shared" | "copied" | "unavailable".
+ * Ask the app to do something. Blobs and Files in args.data / args.files are sent for you. Resolves with the app's
+ * answer; rejects with err.code "unavailable" outside the app, "unsupported" when this build doesn't know the name.
  */
-export async function share({ title, text, url, files } = {}) {
+export function call(name, args) {
   const b = bridge();
-  if (b?.share) { await b.share({ title, text, url, files }); return "shared"; }
-  if (typeof navigator === "undefined") return "unavailable";
-  const asFiles = files?.length ? await Promise.all(files.map(toFile)) : undefined;
-  const data = { title, text, url, ...(asFiles ? { files: asFiles } : {}) };
-  if (navigator.share && (!navigator.canShare || navigator.canShare(data))) {
-    try { await navigator.share(data); return "shared"; } catch (e) { if (e?.name === "AbortError") return "shared"; }
-  }
-  const copy = url || text;
-  if (copy && navigator.clipboard) { await navigator.clipboard.writeText(copy); return "copied"; }
-  return "unavailable";
+  if (!b?.call) return Promise.reject(Object.assign(new Error("SleekShell: unavailable"), { code: "unavailable" }));
+  return b.call(name, args);
 }
 
 /**
- * Open a file so the person can view, save or share it: the app shows it natively (Quick Look on iOS, a viewer or the
- * share sheet on Android); a browser downloads it. Give data (Blob or base64) or a url on your app.
+ * Listen for an event from the app ("back", "navigate", ...). Return true from fn to mark it handled (the app then
+ * does nothing more). Returns a function that stops listening.
  */
-export async function saveFile({ name, type, data, url } = {}) {
+export function on(event, fn) {
   const b = bridge();
-  if (b?.saveFile) return b.saveFile({ name, type, data, url });
-  if (typeof document === "undefined") return;
-  const href = url ?? URL.createObjectURL(typeof data === "string" ? base64ToBlob(data, type) : data);
-  const a = Object.assign(document.createElement("a"), { href, download: name || "" });
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  if (!url) setTimeout(() => URL.revokeObjectURL(href), 10_000);
-}
-
-/** The status bar and the app's handle follow this colour; dark: light text on it. Overrides theme-color. */
-export function setTheme({ color, dark = false } = {}) {
-  bridge()?.setTheme?.({ color, dark });
-}
-
-/**
- * Android's Back button, before the app goes back in history: return true when you used it (closed a panel, a menu,
- * a step), and the app does nothing more. Returns a function that removes the handler. No-op elsewhere.
- */
-export function onBack(handler) {
+  if (b?.on) return b.on(event, fn);
   if (typeof window === "undefined") return () => {};
-  const listener = (e) => { if (e.detail?.type === "back" && handler() === true) e.preventDefault(); };
-  window.addEventListener("sleekshell", listener);
-  return () => window.removeEventListener("sleekshell", listener);
+  const l = (e) => { const d = e.detail || {}; if (d.type === event && fn(d) === true && e.cancelable) e.preventDefault(); };
+  window.addEventListener("sleekshell", l);
+  return () => window.removeEventListener("sleekshell", l);
 }
 
-/**
- * The app is about to load url in this page (a link from another app, a notification): return true to route to it
- * yourself (an SPA) instead of a full page load. Returns a function that removes the handler.
- */
-export function onNavigate(handler) {
-  if (typeof window === "undefined") return () => {};
-  const listener = (e) => { if (e.detail?.type === "navigate" && handler(e.detail.url) === true) e.preventDefault(); };
-  window.addEventListener("sleekshell", listener);
-  return () => window.removeEventListener("sleekshell", listener);
-}
-
-/** Switch to another app of the account (opens it if needed). No-op outside the app. */
-export function openApp(id, path) {
-  bridge()?.openApp?.(String(id), path);
-}
-
-/** This app's count on its card in the app switcher (0 clears). */
-export function setBadge(count) {
-  bridge()?.setBadge?.(count);
-}
-
-/** A tap of feedback. */
-export function haptic(style = "light") {
-  bridge()?.haptic?.(style);
-}
-
-/** The device's push token, after asking the person for permission; null when refused or outside the app. */
-export async function getPushToken() {
-  return (await bridge()?.getPushToken?.()) ?? null;
-}
-
-async function toFile(f) {
-  if (typeof File !== "undefined" && f instanceof File) return f;
-  const blob = typeof f.data === "string" ? base64ToBlob(f.data, f.type) : (f.data ?? f);
-  return new File([blob], f.name || blob.name || "file", { type: f.type || blob.type });
-}
-
-function base64ToBlob(b64, type) {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new Blob([bytes], { type: type || "application/octet-stream" });
-}
+// ---- 0.24 helpers, kept for compatibility: each is one call(). Prefer call()/on() in new code. ----
+const quiet = (p) => p.catch(() => undefined);
+/** @deprecated call("ready") */
+export const ready = () => { void quiet(call("ready")); };
+/** @deprecated call("share", o) */
+export const share = (o) => call("share", o).then(() => "shared", () => "unavailable");
+/** @deprecated call("saveFile", o) */
+export const saveFile = (o) => quiet(call("saveFile", o));
+/** @deprecated call("theme", o) */
+export const setTheme = (o) => { void quiet(call("theme", o)); };
+/** @deprecated on("back", fn) */
+export const onBack = (fn) => on("back", () => fn() === true);
+/** @deprecated on("navigate", d => fn(d.url)) */
+export const onNavigate = (fn) => on("navigate", (d) => fn(d.url) === true);
+/** @deprecated call("openApp", { id, path }) */
+export const openApp = (id, path) => { void quiet(call("openApp", { id: String(id), path })); };
+/** @deprecated call("setBadge", { count }) */
+export const setBadge = (count) => { void quiet(call("setBadge", { count })); };
+/** @deprecated call("haptic", { style }) */
+export const haptic = (style = "light") => { void quiet(call("haptic", { style })); };
+/** @deprecated call("getPushToken") */
+export const getPushToken = () => call("getPushToken").then((v) => v ?? null, () => null);

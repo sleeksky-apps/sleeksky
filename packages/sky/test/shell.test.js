@@ -10,41 +10,36 @@ async function withWindow(SleekShell, fn) {
   try { return await fn(events); } finally { delete globalThis.window; }
 }
 
-test("outside the app every call is a safe no-op", async () => {
+test("outside the app: call rejects 'unavailable', the rest are safe", async () => {
   assert.equal(shell.isShell(), false);
-  assert.equal(shell.platform(), null);
-  shell.ready(); shell.setTheme({ color: "#000" }); shell.setBadge(2); shell.haptic(); shell.openApp("x");
+  assert.equal(shell.has("share"), false);
+  await assert.rejects(shell.call("share", {}), { code: "unavailable" });
+  assert.equal(typeof shell.on("back", () => true), "function");
+  shell.ready(); shell.setTheme({ color: "#000" });
   assert.equal(await shell.getPushToken(), null);
-  assert.equal(typeof shell.onBack(() => true), "function");
+  assert.equal(await shell.share({ url: "x" }), "unavailable");
 });
 
-test("inside the app the calls go to window.SleekShell", async () => {
+test("inside the app: any name goes through SleekShell.call, so new features need no package change", async () => {
   const calls = [];
-  const fake = { isShell: true, platform: "android",
-    ready: () => calls.push("ready"), setTheme: (o) => calls.push(["theme", o]),
-    share: async (o) => calls.push(["share", o.url]), saveFile: async (o) => calls.push(["save", o.name]),
-    setBadge: (n) => calls.push(["badge", n]), getPushToken: async () => ({ token: "t", platform: "android" }) };
+  const fake = { isShell: true, platform: "ios", features: ["share", "scanBarcode"],
+    call: async (name, args) => { calls.push([name, args]); return name === "scanBarcode" ? { code: "123" } : null; } };
   await withWindow(fake, async () => {
-    assert.equal(shell.isShell(), true);
-    assert.equal(shell.platform(), "android");
-    shell.ready();
+    assert.equal(shell.has("scanBarcode"), true);
+    assert.equal(shell.has("nfc"), false);
+    assert.deepEqual(await shell.call("scanBarcode", { formats: ["qr"] }), { code: "123" });
     shell.setTheme({ color: "#123456", dark: true });
-    assert.equal(await shell.share({ url: "https://a.sleeksky.app/x" }), "shared");
-    await shell.saveFile({ name: "a.pdf", data: "AAAA" });
-    shell.setBadge(3);
-    assert.deepEqual(await shell.getPushToken(), { token: "t", platform: "android" });
   });
-  assert.deepEqual(calls, ["ready", ["theme", { color: "#123456", dark: true }], ["share", "https://a.sleeksky.app/x"],
-    ["save", "a.pdf"], ["badge", 3]]);
+  assert.deepEqual(calls, [["scanBarcode", { formats: ["qr"] }], ["theme", { color: "#123456", dark: true }]]);
 });
 
-test("onBack cancels the shell's back event only when the handler used it", async () => {
+test("on() marks a cancelable event handled only when fn returns true", async () => {
   await withWindow({ isShell: true }, (events) => {
     let open = true;
-    const off = shell.onBack(() => { if (!open) return false; open = false; return true; });
+    const off = shell.on("back", () => { if (!open) return false; open = false; return true; });
     const fire = () => events.dispatchEvent(new CustomEvent("sleekshell", { detail: { type: "back" }, cancelable: true }));
-    assert.equal(fire(), false); // used: default prevented
-    assert.equal(fire(), true);  // nothing left to close
+    assert.equal(fire(), false);
+    assert.equal(fire(), true);
     off();
   });
 });

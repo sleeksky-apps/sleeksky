@@ -301,26 +301,40 @@ sent it). A "Your reports" list is enough. Nothing is emailed.
 ## The mobile app (`@sleeksky/sky/shell`, browser code)
 
 People can use your app inside the SleekSky app for iOS and Android, each app in its own web view. Import
-`@sleeksky/sky/shell` in your **pages** (the Vite/React side, never the Worker). Every call is safe in an ordinary
-browser: it falls back to the browser's own behaviour or does nothing.
-
-Without any code the app already lifts its loading screen once the page stops changing, sends Back (Android) to an
-open dialog first (`dialog[open]`, `[aria-modal="true"]`, `[role="dialog"]`, closed with Escape), opens `<a download>`
-and `blob:` links in the native viewer, makes `navigator.share` work on Android, and takes its colours from
-`<meta name="theme-color">` or the page background. These calls make each of those exact:
+`@sleeksky/sky/shell` in your **pages** (the Vite/React side, never the Worker). It is a generic channel: the app's
+features are names, so new ones need no new version of this package.
 
 ```js
-import { ready, share, saveFile, setTheme, onBack, isShell } from "@sleeksky/sky/shell";
+import { call, on, has, isShell } from "@sleeksky/sky/shell";
 
-useEffect(() => { ready(); }, []);                  // first real screen rendered: lift the loading screen now
-await share({ title: "Q3 plan", url: location.href, files: [pdfBlob] });   // native share sheet ("copied" in some browsers)
-await saveFile({ name: "contract.pdf", data: blob });                     // Quick Look / Android viewer; a download in a browser
-setTheme({ color: "#0B1020", dark: true });         // status bar and handle colour
-useEffect(() => onBack(() => (panelOpen ? (closePanel(), true) : false)), [panelOpen]); // Android Back
+useEffect(() => { call("ready").catch(() => {}); }, []);   // first real screen rendered: lift the loading screen
+if (has("share")) await call("share", { title: "Q3 plan", url: location.href, files: [pdfBlob] });
+await call("saveFile", { name: "contract.pdf", data: blob });    // Quick Look / Android viewer
+useEffect(() => on("back", () => (panelOpen ? (closePanel(), true) : false)), [panelOpen]);  // Android Back
 ```
 
-Also `setBadge(n)` (this app's count in the app switcher), `haptic(style)`, `openApp(id, path)`, `onNavigate(url => …)`
-and `getPushToken()`. Types: `src/shell.d.ts`.
+`call` rejects with `err.code` `"unavailable"` outside the app and `"unsupported"` when that build of the app doesn't
+know the name; `has(name)` checks first. Blobs and Files in `data` / `files` are sent for you.
+
+| call | args | answer |
+|---|---|---|
+| `ready` | | the loading screen lifts |
+| `share` | `title?, text?, url?, files?` | native share sheet |
+| `saveFile` | `name?, type?, data (Blob or base64) or url` | the file opens natively to view, save or share |
+| `theme` | `color, dark?` | status bar and handle colour |
+| `setBadge` | `count` | this app's badge in the app switcher |
+| `haptic` | `style` (`light`, `medium`, `heavy`, `success`, `warning`, `error`, `selection`) | |
+| `openApp` | `id, path?` | switches to another app of the account |
+| `getPushToken` | | `{ token, platform }` or `null` |
+
+| event | detail | return true to |
+|---|---|---|
+| `back` | | say the page used Android's Back (closed a panel) |
+| `navigate` | `url` | route to it yourself instead of a page load |
+
+Without any code the app already lifts its loading screen once the page settles, sends Back to an open dialog first,
+opens `<a download>` and `blob:` links natively, makes `navigator.share` work on Android, and takes its colours from
+the top of the page. The 0.24 helpers (`ready()`, `share()`, `onBack()`, …) still work and are each one `call`/`on`.
 
 ## What the stand-in does
 
