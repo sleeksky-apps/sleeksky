@@ -298,6 +298,30 @@ cause … the fix will reach your app in the next update"): show them as a timel
 one; `reportImage(env, req, id)` returns it as a `Response` to pass on from one of your routes (only to the person who
 sent it). A "Your reports" list is enough. Nothing is emailed.
 
+## The mobile app (`@sleeksky/sky/shell`, browser code)
+
+People can use your app inside the SleekSky app for iOS and Android, each app in its own web view. Import
+`@sleeksky/sky/shell` in your **pages** (the Vite/React side, never the Worker). Every call is safe in an ordinary
+browser: it falls back to the browser's own behaviour or does nothing.
+
+Without any code the app already lifts its loading screen once the page stops changing, sends Back (Android) to an
+open dialog first (`dialog[open]`, `[aria-modal="true"]`, `[role="dialog"]`, closed with Escape), opens `<a download>`
+and `blob:` links in the native viewer, makes `navigator.share` work on Android, and takes its colours from
+`<meta name="theme-color">` or the page background. These calls make each of those exact:
+
+```js
+import { ready, share, saveFile, setTheme, onBack, isShell } from "@sleeksky/sky/shell";
+
+useEffect(() => { ready(); }, []);                  // first real screen rendered: lift the loading screen now
+await share({ title: "Q3 plan", url: location.href, files: [pdfBlob] });   // native share sheet ("copied" in some browsers)
+await saveFile({ name: "contract.pdf", data: blob });                     // Quick Look / Android viewer; a download in a browser
+setTheme({ color: "#0B1020", dark: true });         // status bar and handle colour
+useEffect(() => onBack(() => (panelOpen ? (closePanel(), true) : false)), [panelOpen]); // Android Back
+```
+
+Also `setBadge(n)` (this app's count in the app switcher), `haptic(style)`, `openApp(id, path)`, `onNavigate(url => …)`
+and `getPushToken()`. Types: `src/shell.d.ts`.
+
 ## What the stand-in does
 
 | SKY call | Running on its own |
