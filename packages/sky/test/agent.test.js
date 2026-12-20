@@ -132,3 +132,22 @@ test("a report's image: kept with it, shown only to the person who sent it, with
   assert.equal(new Uint8Array(await img.arrayBuffer())[0], 0x89);
   assert.equal((await call(env, `/api/app/issues/mine/${id}/image`)).status, 401);
 });
+
+test("prefs: a person's, merged at the top level, null removes, sky keys limited", async () => {
+  const { prefs, SkyError } = await import("../src/index.js");
+  const env = agent([]);
+  const as = await session(env);
+  await assert.rejects(prefs.all(env, {}), (e) => e instanceof SkyError && e.status === 401);
+  assert.deepEqual(await prefs.set(env, "product", { a: 1, b: 2, tour: { done: false, step: 2 } }, { as }), { a: 1, b: 2, tour: { done: false, step: 2 } });
+  assert.deepEqual(await prefs.set(env, "product", { b: 3, tour: { done: true } }, { as }), { a: 1, b: 3, tour: { done: true } });
+  assert.deepEqual(await prefs.set(env, "product", { a: null }, { as }), { b: 3, tour: { done: true } });
+  await prefs.set(env, "global", { b: 1, g: 1 }, { as });
+  const all = await prefs.all(env, { as });
+  assert.deepEqual(all.merged, { b: 3, g: 1, tour: { done: true } });
+  assert.deepEqual(await prefs.get(env, "account", { as }), {});
+  await assert.rejects(prefs.set(env, "global", { "a.b": 1 }, { as }), /valid key/);
+  await prefs.set(env, "global", { theme: "dark" }, { as, ns: "sky" });
+  await assert.rejects(prefs.set(env, "account", { layout: [] }, { as, ns: "sky" }), /can't change layout/);
+  assert.deepEqual(await prefs.get(env, "global", { as, ns: "sky" }), { theme: "dark" });
+  assert.equal((await prefs.get(env, "global", { as })).theme, undefined);
+});

@@ -78,6 +78,10 @@ async function callerOf(env, req) {
 }
 // Reports sent here (reportProblem), newest first, kept in memory until the Worker restarts (myReports reads them).
 const localReports = [];
+// Preferences (prefs), in memory until the Worker restarts: by app, person, scope and namespace. On its own the app has
+// no account or product, so every scope is kept (for trying them out); the platform's rules otherwise (src/prefs.ts there).
+const localPrefs = new Map();
+const PREF_SCOPES = ["global", "account", "product"], PREF_KEY = /^[A-Za-z0-9_-]{1,64}$/, SKY_APP_WRITABLE = ["theme", "locale", "timezone"];
 // Extra address slugs per app id (/api/app/slugs), with the platform's rules (sky-controller src/core.ts appSlugsProblem).
 const appSlugs = new Map();
 const SLUG_RESERVED = new Set([
@@ -372,6 +376,31 @@ async function handle(req, env, options) {
     localReports.unshift({ app: appIdOf(env), email: caller.email, id, ref, type: b.type, text, sent_at: now, state: "open", fixed_in: null, reason: null, imageData: image,
       updates: [{ at: now, message: "Thanks, we've received your report and will look at it. (Local stand-in: nobody works on reports here.)" }] });
     return json({ ok: true, id }, 201);
+  }
+  // The person's preferences (prefs): GET /api/app/prefs, PATCH /api/app/prefs/<scope>, ?ns=sky for the platform's.
+  if (path === "/api/app/prefs" || path.startsWith("/api/app/prefs/")) {
+    if (!caller) throw new HttpError("Call this as a person: preferences are theirs.", 401, "user_required", { signin: true });
+    const ns = url.searchParams.get("ns") === "sky" ? "sky" : "app";
+    const k = (scope) => `${appIdOf(env)}|${caller.email}|${scope}|${ns}`;
+    if (path === "/api/app/prefs" && m === "GET") {
+      const [global, account, product] = PREF_SCOPES.map((sc) => ({ ...localPrefs.get(k(sc)) }));
+      return json({ global, account, product, merged: { ...global, ...account, ...product } });
+    }
+    const scope = path.slice("/api/app/prefs/".length);
+    if (PREF_SCOPES.includes(scope) && m === "PATCH") {
+      const patch = await readJson(req);
+      if (!patch || typeof patch !== "object" || Array.isArray(patch) || !Object.keys(patch).length) throw new HttpError("The body must be a JSON object of keys to set (null removes a key).");
+      const bad = Object.keys(patch).find((x) => !PREF_KEY.test(x));
+      if (bad !== undefined) throw new HttpError(`"${bad.slice(0, 70)}" isn't a valid key: letters, numbers, _ and -, up to 64.`);
+      const locked = ns === "sky" ? Object.keys(patch).filter((x) => !SKY_APP_WRITABLE.includes(x)) : [];
+      if (locked.length) throw new HttpError(`Apps can't change ${locked.join(", ")} in the platform's preferences (apps may set ${SKY_APP_WRITABLE.join(", ")}).`);
+      const doc = { ...localPrefs.get(k(scope)) };
+      for (const [x, v] of Object.entries(patch)) if (v === null) delete doc[x]; else doc[x] = v;
+      if (JSON.stringify(doc).length > 64 * 1024) throw new HttpError("Preferences are limited to 64 KB per app and scope.", 413);
+      localPrefs.set(k(scope), doc);
+      return json({ [scope]: doc });
+    }
+    throw new HttpError("Not found", 404);
   }
   // The person's reports (myReports): this Worker's reports since it started, all still open (nobody works on them here).
   if (path === "/api/app/issues/mine" && m === "GET") {

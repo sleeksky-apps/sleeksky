@@ -298,6 +298,39 @@ cause … the fix will reach your app in the next update"): show them as a timel
 one; `reportImage(env, req, id)` returns it as a `Response` to pass on from one of your routes (only to the person who
 sent it). A "Your reports" list is enough. Nothing is emailed.
 
+## Preferences (`prefs`)
+
+A person's preferences, kept by the platform so they follow them between apps (0.25.1+): onboarding tours seen,
+layouts, view settings. One JSON object per **scope**:
+
+- `global`: the person everywhere on SleekSky.
+- `account`: the person in this app's account (every app of the account reads the same one).
+- `product`: the person in every app of this product, in any account (a tour seen once for SleekSite).
+
+Anything that belongs to one app only goes in the app's own database, not here.
+
+```js
+import { prefs } from "@sleeksky/sky";
+const { merged } = await prefs.all(env, { as: req });       // { global, account, product, merged }
+if (!merged.tour_done) showTour();
+await prefs.set(env, "product", { tour_done: true }, { as: req });
+const product = await prefs.get(env, "product", { as: req });
+```
+
+A write **merges at the top level only**: `{ a: 1, b: 2 }` set with `{ b: 3 }` becomes `{ a: 1, b: 3 }`. A key's value,
+an object or array too, is replaced whole, so keep things that change apart in their own keys (`tour_done`,
+`tour_step`, not `tour: { done, step }` written from two places). `null` removes a key. `merged` is
+`{ ...global, ...account, ...product }`, also one level. Keys are letters, numbers, `_` and `-` (up to 64), at most
+100 per write, 64 KB per scope. Every call is made as the person (`as`; `SkyError` 401 `user_required` without one);
+support staff can read but not write. A scope the app hasn't got (no account or product) reads as `{}` and refuses
+writes (409).
+
+Your preferences are your package's: other packages never see them. `ns: "sky"` reads the platform's own, which every
+app can read: `theme`, `locale`, `timezone`, `app_names` (`{ [appId]: name }`, the names the person gave apps on
+"Your apps") and `layout`. Apps may set only `theme`, `locale` and `timezone`; the rest is the console's.
+
+Running on its own, the stand-in keeps every scope in memory until the Worker restarts, with the same rules.
+
 ## The mobile app (`@sleeksky/sky/shell`, browser code)
 
 People can use your app inside the SleekSky app for iOS and Android, each app in its own web view. Import

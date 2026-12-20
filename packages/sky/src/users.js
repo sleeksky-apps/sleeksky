@@ -102,7 +102,7 @@ export const USER_DEFAULTS = {
   "mail.send": { mode: "optional" }, "mail.conversation.send": { mode: "optional" }, "mail.signin_code": { mode: "none" },
   "connections.start": { mode: "optional" }, "connections.list": { mode: "optional" }, "connections.get": { mode: "optional" },
   "connections.token": { mode: "optional" }, "connections.delete": { mode: "optional" },
-  "mcp.connections.list": { mode: "optional" }, "mcp.connections.revoke": { mode: "optional" }, "issues.report": { mode: "required" }, "issues.mine": { mode: "required" },
+  "mcp.connections.list": { mode: "optional" }, "mcp.connections.revoke": { mode: "optional" }, "issues.report": { mode: "required" }, "issues.mine": { mode: "required" }, "prefs": { mode: "required" },
   "agent": { mode: "required" }, "analytics.sql": { mode: "none" }, "cache.invalidate": { mode: "none" }, "domains": { mode: "optional" }, "look": { mode: "none" },
   "services.openrouter": { mode: "optional" }, "services.dataforseo": { mode: "optional" },
 };
@@ -121,6 +121,7 @@ export function interfaceOf(host, method, path) {
   }[path];
   if (exact) return exact;
   if (/^\/api\/app\/issues\/mine\/[^/]+\/image$/.test(path)) return "issues.mine";
+  if (path === "/api/app/prefs" || path.startsWith("/api/app/prefs/")) return "prefs";
   if (/^\/api\/app\/connections\/[^/]+\/token$/.test(path)) return "connections.token";
   if (/^\/api\/app\/connections\/[^/]+$/.test(path)) return m === "DELETE" ? "connections.delete" : "connections.get";
   if (path.startsWith("/api/app/mcp/connections/")) return "mcp.connections.revoke";

@@ -116,6 +116,29 @@ export function setAppIcon(env: SkyEnv, image: Uint8Array | ArrayBuffer | null):
 /** A picture of what the app holds, shown on its tile in place of the icon (PNG, JPEG or WebP, up to 2 MB); null removes it. */
 export function setAppPreview(env: SkyEnv, image: Uint8Array | ArrayBuffer | null): Promise<{ ok: true; version: string | null }>;
 
+/** Where a preference applies: the person everywhere, in this app's account, or in every app of this product. */
+export type PrefScope = "global" | "account" | "product";
+export type Prefs = Record<string, unknown>;
+export interface PrefsOptions {
+  /** The person (their request or token). Required: preferences are always someone's. */
+  as: SkyAs;
+  /** "sky": the platform's own preferences (theme, locale, timezone, app_names, layout). Default: this app's package's. */
+  ns?: "sky";
+}
+/**
+ * The person's preferences, kept by the platform. A write merges at the top level only: `{ a: 1, b: 2 }` set with
+ * `{ b: 3 }` becomes `{ a: 1, b: 3 }`; a key's value (object or array too) is replaced whole; null removes the key.
+ * Up to 64 KB per scope; keys are letters, numbers, _ and - (up to 64). Apps may set only theme, locale and timezone in ns "sky".
+ */
+export const prefs: {
+  /** Every scope, and merged = { ...global, ...account, ...product }. A scope the app hasn't got (no account or product) is {}. */
+  all<T extends Prefs = Prefs>(env: SkyEnv, opts: PrefsOptions): Promise<{ global: T; account: T; product: T; merged: T }>;
+  /** One scope's preferences ({} when none). */
+  get<T extends Prefs = Prefs>(env: SkyEnv, scope: PrefScope, opts: PrefsOptions): Promise<T>;
+  /** Merge keys into one scope (null removes a key). Returns that scope's preferences after the write. */
+  set<T extends Prefs = Prefs>(env: SkyEnv, scope: PrefScope, patch: Prefs, opts: PrefsOptions): Promise<T>;
+};
+
 export type SkyProvider = "google" | "microsoft";
 export interface SkyConnection {
   id: string; provider: SkyProvider; email: string; name: string | null; scopes: string[];

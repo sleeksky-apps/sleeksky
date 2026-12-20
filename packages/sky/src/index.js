@@ -336,4 +336,17 @@ export function reportAppProblem(env, as, appId, { type, text, tool } = {}) {
   return sky(env, `/api/app/agent/report/${encodeURIComponent(appId)}`, { method: "POST", body: { type, text, tool }, as });
 }
 
+/**
+ * The person's preferences, kept by the platform (README "Preferences"): one JSON object per scope. global: the person
+ * everywhere; account: in this app's account; product: in every app of this product. The app's own keys, unless
+ * ns: "sky", the platform's (theme, locale, timezone, app_names, layout, …; apps may set only theme, locale, timezone).
+ * A write merges at the top level: each key given replaces its whole value, null removes it, other keys stay.
+ */
+const prefsPath = (scope, ns) => `/api/app/prefs${scope ? `/${scope}` : ""}${ns === "sky" ? "?ns=sky" : ""}`;
+export const prefs = {
+  all: (env, opts = {}) => sky(env, prefsPath(null, opts.ns), { as: opts.as }),
+  get: (env, scope, opts = {}) => prefs.all(env, opts).then((r) => r[scope] ?? {}),
+  set: (env, scope, patch, opts = {}) => sky(env, prefsPath(scope, opts.ns), { method: "PATCH", body: patch, as: opts.as }).then((r) => r[scope]),
+};
+
 export const rolesChanged = (env) => sky(env, "/api/app/roles/changed", { method: "POST", body: {} });
