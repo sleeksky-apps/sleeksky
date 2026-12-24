@@ -25,6 +25,27 @@ function checkKey(key) {
   return key;
 }
 
+// Who began each upload (upload id -> person): only they can go on with it, as on the platform. Kept in memory, so
+// after a restart an upload from before it isn't checked.
+const uploaders = new Map();
+const MAX_UNSIZED = 25 * 1024 * 1024;
+
+/** A streamed part the way the platform takes it: exactly `size` bytes, or read into memory when there's no size. */
+async function sendPart(upload, n, value, size) {
+  if (!(value instanceof ReadableStream)) return upload.uploadPart(n, value);
+  if (size !== undefined) {
+    const { readable, writable } = new FixedLengthStream(size);
+    return (await Promise.all([upload.uploadPart(n, readable), value.pipeTo(writable)]))[0];
+  }
+  const chunks = []; let total = 0;
+  for await (const c of value) {
+    total += c.byteLength;
+    if (total > MAX_UNSIZED) throw new Error("Give the size of a streamed part over 25 MB: uploadPart(n, stream, { size }).");
+    chunks.push(c);
+  }
+  return upload.uploadPart(n, await new Blob(chunks).arrayBuffer());
+}
+
 /** A local bucket that answers like the platform's Shared entrypoint for one shared binding. */
 export function sharedLocal(bucket, entry, env, pkg) {
   const scope = entry.scope, access = entry.access === "readwrite" ? "readwrite" : "read";
@@ -49,6 +70,11 @@ export function sharedLocal(bucket, entry, env, pkg) {
   // Objects keep their methods; only the key is shown relative to the folder.
   const rel = (prefix, o) => (o ? Object.defineProperty(o, "key", { value: o.key.slice(prefix.length), configurable: true }) : o);
   const strip = ({ as: _as, ...rest } = {}) => rest;
+  const resume = async (key, uploadId, as) => {
+    const { p, prefix } = await write(as);
+    if (uploaders.has(uploadId) && uploaders.get(uploadId) !== p.sub) throw new Error("There's no such upload: it was finished, aborted or is over 7 days old.");
+    return bucket.resumeMultipartUpload(prefix + checkKey(key), uploadId);
+  };
   return {
     [Symbol.for("sleeksky.shared-local")]: true,
     async head(key, o) { const { prefix } = await read(o?.as); return rel(prefix, await bucket.head(prefix + checkKey(key))); },
@@ -63,6 +89,20 @@ export function sharedLocal(bucket, entry, env, pkg) {
       const opts = strip(o);
       return rel(prefix, await bucket.put(prefix + checkKey(key), value, { ...opts, customMetadata: { ...(opts.customMetadata ?? {}), by: p.email, app: env.SKY_APP_ID || "local" } }));
     },
+    async createMultipartUpload(key, o) {
+      const { p, prefix } = await write(o?.as);
+      const up = await bucket.createMultipartUpload(prefix + checkKey(key), { httpMetadata: o?.httpMetadata, customMetadata: { ...(o?.customMetadata ?? {}), by: p.email, app: env.SKY_APP_ID || "local" } });
+      uploaders.set(up.uploadId, p.sub);
+      return { key, uploadId: up.uploadId };
+    },
+    async uploadPart(key, uploadId, n, value, o) { return sendPart(await resume(key, uploadId, o?.as), n, value, o?.size); },
+    async completeMultipartUpload(key, uploadId, parts, o) {
+      const { prefix } = await write(o?.as);
+      const done = await (await resume(key, uploadId, o?.as)).complete(parts);
+      uploaders.delete(uploadId);
+      return rel(prefix, done);
+    },
+    async abortMultipartUpload(key, uploadId, o) { await (await resume(key, uploadId, o?.as)).abort(); uploaders.delete(uploadId); },
     async delete(keys, o) { const { prefix } = await write(o?.as); await bucket.delete([keys].flat().map((k) => prefix + checkKey(k))); },
   };
 }

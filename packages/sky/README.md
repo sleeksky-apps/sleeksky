@@ -153,6 +153,26 @@ const s = await env.PAYMENTS.status(); // { connected, test_mode, charges_enable
 - Off the platform: put `STRIPE_TEST_SECRET_KEY` (and `STRIPE_TEST_PUBLISHABLE_KEY`) in `.dev.vars` and `env.PAYMENTS`
   is a stand-in on your own Stripe test account (no allowlist; Stripe's own events don't reach the app).
 
+## Large files (multipart uploads)
+
+(0.26.0+) A file too big for one request goes up in parts, with R2's own API on every R2 binding. An upload can span requests:
+keep its `key` and `uploadId`, and each part's `{ partNumber, etag }`.
+
+```js
+const bucket = files(env.FILES);
+const up = await bucket.createMultipartUpload("scans/1.dcm", { httpMetadata: { contentType: "application/dicom" } });
+// one request per part, from the browser: part n is the request's body
+const part = await bucket.resumeMultipartUpload(key, uploadId).uploadPart(n, req.body, { size: Number(req.headers.get("content-length")) });
+await bucket.resumeMultipartUpload(key, uploadId).complete(parts);   // or .abort()
+```
+
+- Every part but the last is the same size, at least 5 MB; at most 10,000 parts, and 4 GB a file on the platform.
+- Give a streamed part's `size`: without it the platform reads the part into memory, and refuses one over 25 MB.
+- Parts count toward the app's storage as they arrive. Abort an upload you give up on; R2 drops it after 7 days.
+- Only `httpMetadata` and `customMetadata` are kept from the options. In a shared folder (below) pass `as` to
+  `createMultipartUpload` and `resumeMultipartUpload`: only the person who began an upload can go on with it.
+- Check who may use an `uploadId` a browser sends back: keep it with your own record of the file.
+
 ## Shared files (account, package, user)
 
 An R2 binding with a `scope` in `sleeksky.json` is a folder shared with the package's other apps (the platform's

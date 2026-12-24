@@ -56,6 +56,31 @@ async function call(fn) {
   }
 }
 
+/** The largest value sent to the platform whole: a call between Workers carries at most 32 MB outside a stream. */
+const MAX_WHOLE = 16 * 1024 * 1024;
+
+/** A part as the platform takes it: a Blob, or anything big, goes as a stream with its size. */
+function part(value, options) {
+  const blob = value instanceof Blob ? value
+    : (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) && value.byteLength > MAX_WHOLE ? new Blob([value])
+    : typeof value === "string" && value.length > MAX_WHOLE / 4 ? new Blob([value]) : null;
+  return blob ? { value: blob.stream(), size: blob.size } : { value, size: options?.size };
+}
+
+/** R2's upload object over the platform's calls, which take the key and upload id each time. `as`: a shared folder's person. */
+function upload(binding, key, uploadId, options) {
+  const as = opts(options?.as === undefined ? undefined : { as: options.as });
+  return {
+    key, uploadId,
+    uploadPart: (partNumber, value, o) => call(() => {
+      const p = part(value, o);
+      return binding.uploadPart(key, uploadId, partNumber, p.value, { ...as, ...(p.size === undefined ? {} : { size: p.size }) });
+    }),
+    complete: (parts) => call(async () => withMethods(await binding.completeMultipartUpload(key, uploadId, parts.map((p) => ({ partNumber: p.partNumber, etag: p.etag })), as))),
+    abort: () => call(() => binding.abortMultipartUpload(key, uploadId, as)),
+  };
+}
+
 /** Wrap an app's R2 binding so it behaves like an R2Bucket whether it's shared or the app's own. */
 export function files(binding) {
   if (!binding) throw new TypeError("files() needs an R2 binding, such as env.SITE.");
@@ -65,6 +90,8 @@ export function files(binding) {
     get: (key, options) => call(async () => withMethods(await binding.get(key, opts(options)))),
     getMany: async (keys) => (await binding.getMany(keys)).map(withMethods),
     put: (key, value, options) => call(async () => withMethods(await binding.put(key, value, opts(options)))),
+    createMultipartUpload: (key, options) => call(async () => upload(binding, key, (await binding.createMultipartUpload(key, opts(options))).uploadId, options)),
+    resumeMultipartUpload: (key, uploadId, options) => upload(binding, key, uploadId, options),
     putMany: async (entries) => (await binding.putMany(entries)).map(withMethods),
     delete: (keys, options) => call(() => binding.delete(keys, opts(options))),
     list: (options) => call(async () => { const r = await binding.list(opts(options)); r.objects = r.objects.map(withMethods); return r; }),
