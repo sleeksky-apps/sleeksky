@@ -38,6 +38,7 @@ import {
   MCP_TTL, SESSION_HEADER, SESSION_TTL, TOKEN_HEADER, interfaceOf, modeRefusal, needsRenewal, parseTtl, peekClaims,
   readUserToken, renewals, sessionCookie, signUserToken, signingKey, userSettings,
 } from "./users.js";
+import { seoDataAllowed, seoDataModel } from "./seo-data.js";
 
 class HttpError extends Error {
   constructor(message, status = 400, code, action) { super(message); this.status = status; this.code = code; this.action = action; }
@@ -244,8 +245,10 @@ const SERVICES = {
   "api.dataforseo.com": {
     name: "dataforseo",
     prefix: "/v3/",
-    // The same live endpoints the platform offers (sky-controller/src/proxy.ts).
-    allow: (m, p) => m === "POST" && /^(dataforseo_labs|serp|keywords_data|on_page|backlinks)\/[a-z0-9_]+(\/[a-z0-9_]+){1,4}\/live(\/advanced|\/regular)?$/.test(p),
+    // Any endpoint but the account-wide ones, as on the platform (sky-controller/src/proxy.ts).
+    allow: seoDataAllowed,
+    // Reading results already paid for needs no balance.
+    free: (m) => m === "GET",
     auth: (k) => k.dataforseo && `Basic ${typeof k.dataforseo === "string" ? k.dataforseo : btoa(`${k.dataforseo.login}:${k.dataforseo.password}`)}`,
   },
 };
@@ -269,7 +272,7 @@ async function handle(req, env, options) {
   const svc = SERVICES[url.hostname];
   if (svc) {
     // The local console's usage balance: at $0, paid calls are refused as on the platform.
-    if (localMode(env) && (await outOfCredit(env))) throw new HttpError(ALLOWANCE_USED, 402);
+    if (!svc.free?.(m) && localMode(env) && (await outOfCredit(env))) throw new HttpError(ALLOWANCE_USED, 402);
     const sub = path.startsWith(svc.prefix) ? path.slice(svc.prefix.length) : null;
     if (sub === null || !svc.allow(m, sub)) throw new HttpError(`That ${svc.name} endpoint isn't available.`, 404);
     const auth = svc.auth(await keysOf());
@@ -277,11 +280,11 @@ async function handle(req, env, options) {
     const body = await req.arrayBuffer();
     if (body.byteLength > MAX_BODY) throw new HttpError("Request body too large.", 413);
     // Whatever key the app sent is dropped, as on the platform.
-    const res = await fetch(req.url, { method: m, headers: { authorization: auth, "content-type": req.headers.get("content-type") || "application/json" }, body: svc.body ? svc.body(sub, body) : body });
+    const res = await fetch(req.url, { method: m, headers: { authorization: auth, "content-type": req.headers.get("content-type") || "application/json" }, body: m === "GET" ? undefined : svc.body ? svc.body(sub, body) : body });
     // Metered like the platform's gateway, so GET /api/app/usage has something to report.
     if (svc.name === "dataforseo" || sub === "chat/completions" || sub === "embeddings") {
       let model = "";
-      if (svc.name === "dataforseo") model = "seo-data/" + sub.replace(/\/live.*$/, "").split("/").pop();
+      if (svc.name === "dataforseo") model = seoDataModel(sub);
       else try { model = JSON.parse(new TextDecoder().decode(body)).model || ""; } catch { /* not JSON */ }
       return meterResponse(env.DB, svc.name, model, res, caller);
     }
