@@ -51,7 +51,7 @@ export async function tokenFor(controller, pkg, { browser = true, quiet = false 
   if (saved) {
     const r = await call(controller, saved.token, "GET");
     if (r.ok && r.data.status === "active") {
-      if (!quiet) console.log(`Signed in to ${r.data.package.name} as ${r.data.email} (${r.data.role}).`);
+      if (!quiet) console.log(`Signed in to ${r.data.package.name} as ${r.data.email}.`);
       return saved.token;
     }
     forget(controller, pkg);
@@ -74,7 +74,7 @@ export async function signIn(controller, id, { browser = true } = {}) {
     const st = s.data.status;
     if (st === "active") {
       save(controller, id, { token, email: s.data.email, package: pkg.id, expiresAt: s.data.expiresAt });
-      console.log(`Signed in to ${pkg.name} as ${s.data.email} (${s.data.role}).\n`);
+      console.log(`Signed in to ${pkg.name} as ${s.data.email}.\n`);
       return token;
     }
     if (st === "denied") die(s.data.error || "The sign-in was turned down.");

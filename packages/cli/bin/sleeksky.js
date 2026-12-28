@@ -16,9 +16,8 @@ Usage
                                         raise PATCH for code only, MINOR for migrations that add,
                                         MAJOR for destructive ones (needs --data-note)
   sleeksky promote <version> --to stg|ga [--notes "A|B"]
-                                        move a release to the next channel (dev → stg → ga);
-                                        only the app's admins promote to ga
-  sleeksky secret set --name <NAME>     (value on standard input; app admins only)
+                                        move a release to the next channel (dev → stg → ga)
+  sleeksky secret set --name <NAME>     (value on standard input)
   sleeksky secret clear --name <NAME>
   sleeksky secret list
   sleeksky login                        sign in to publish this app (publish does it when needed)

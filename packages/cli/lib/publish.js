@@ -210,7 +210,7 @@ export function changelogNotes(text, version) {
 
 /**
  * `sleeksky promote <version> --to stg|ga [--notes "…"]`: move a published release to the next channel. dev → stg →
- * ga, forward only; the same bundle moves, nothing is rebuilt. Only the package's admins promote to ga; --notes
+ * ga, forward only; the same bundle moves, nothing is rebuilt. Anyone who publishes the package can; --notes
  * replaces the release notes customers see (for ga: everything since the previous GA release).
  */
 export async function promote(version, args, { controller, token, pkg }) {

@@ -9,7 +9,7 @@ sleeksky publish                          # publishes "version" from sleeksky.js
 ```
 
 `sleeksky.json`'s `id` says which app on SleekSky this is: the platform creates the app with that id and adds you as
-one of its people, an **admin** or a **developer** (both publish; only admins promote to ga and set secrets).
+one of its people. Each of them can publish, promote to ga, set its secrets and add others.
 `sleeksky.json` describes the package: what it needs and the `params` it takes. Products (names, prices, param values)
 are made from the package in the platform admin, never by a release.
 
@@ -35,12 +35,12 @@ Commands:
   nothing: product content is edited in the platform admin.
 - `sleeksky promote <version> --to stg|ga [--notes "A|B"]`: move a published release forward, dev → stg → ga. Accounts
   on dev get every publish at once, stg accounts (Early access) get what's promoted to stg at once, and every account
-  gets a GA release in batches. Only the app's admins promote to ga; `--notes` replaces the notes customers see (for a
+  gets a GA release in batches. `--notes` replaces the notes customers see (for a
   GA release: everything since the previous GA release). Promotions never go back, or to a version older than the
   channel has, and an app never moves to a lower version. `--beta` is gone.
 - `sleeksky create <folder>`: start a new app (the same as `npm create @sleeksky/app <folder>`).
 - `sleeksky secret set --name <NAME>` (value on standard input), `sleeksky secret clear --name <NAME>`,
-  `sleeksky secret list`: the package's supplied secrets (admins set and clear them).
+  `sleeksky secret list`: the package's supplied secrets (any of its people sets and clears them).
 - `sleeksky login`, `sleeksky logout`: sign in to this app now, or forget this computer's sign-in. `--no-browser`
   prints the sign-in link without opening it.
 
