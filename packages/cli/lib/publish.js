@@ -8,8 +8,8 @@
 // past it, so it needs a --data-note telling owners what changes;
 // build; `wrangler deploy --dry-run --outdir` for the modules; upload modules, migrations and static files
 // (PUT <console>/api/releases/<package>/<version>/<file>); register (POST <console>/api/releases).
-// The token is the person's sign-in for this app (auth.js). If sleeksky.json differs from the approved manifest, the
-// release waits for the platform's review, unless the person is an admin of the app.
+// The token is the person's sign-in for this app (auth.js). sleeksky.json ships with the release: each app runs
+// under the sleeksky.json of the release it's on.
 import { createHash } from "node:crypto";
 import { execFileSync, execSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -155,7 +155,7 @@ export async function publish(args, { controller, token }) {
   const body = await request(`${controller}/api/releases`, {
     method: "POST", token,
     json: {
-      notes: notes.join("\n"), dataNote: args["data-note"] || null, security: !!args.security, notDestructive: !!args["not-destructive"], content: !!args.content, breaking,
+      notes: notes.join("\n"), dataNote: args["data-note"] || null, security: !!args.security, notDestructive: !!args["not-destructive"], breaking,
       migrations, mainModule: main, modules, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags || [],
       manifest, assets: manifest.assets ? assets : null, skyVersion, gitRepo: git.repo, gitCommit: git.commit,
     },

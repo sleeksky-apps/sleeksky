@@ -1,7 +1,7 @@
 # {{name}}: notes for AI coding agents
 
 This is a SleekSky app: one Cloudflare Worker that each customer gets their own copy of. `sleeksky.json` is its
-manifest, which the platform reviews. Docs: https://apps.sleeksky.com/docs (manifest, runtime, sky-api, sign-in).
+manifest. Docs: https://apps.sleeksky.com/docs (manifest, runtime, sky-api, sign-in).
 With Claude Code, the `sleeksky` plugin has the full guide:
 `/plugin marketplace add sleeksky-apps/plugins`, then `/plugin install sleeksky@sleeksky`.
 
@@ -20,6 +20,6 @@ Rules:
   { ...; return { ok: true }; } } })` (`@sleeksky/sky` 0.10+). `role` is the platform role (`owner`/`staff`/`member`);
   map it to yours, idempotently, reusing your sign-in upsert. Keep join-on-sign-in: the push can fail.
 - New hosts to fetch go in `egress`, new keys in `secrets`, new storage in `resources`: each is a manifest change
-  that the platform reviews.
+  that reaches an app with the release. What it's sold as (products, prices) isn't in `sleeksky.json`.
 - Publish: raise `version` in `sleeksky.json`, then `npx sleeksky publish`. The first publish opens the browser for the person to sign in and
   approve (`--no-browser` prints the link). Never change `id`, and never print or copy `~/.sleeksky/credentials.json`.

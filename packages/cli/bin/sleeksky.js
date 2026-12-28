@@ -11,12 +11,10 @@ const HELP = `sleeksky: publish apps to the SleekSky platform
 
 Usage
   sleeksky create <folder> [--name "My App"] [--id my-app]   start a new app
-  sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--content] [--app <dir>]
+  sleeksky publish [--notes "A|B"] [--data-note "…"] [--security] [--app <dir>]
                                         publishes the "version" in sleeksky.json to the dev channel;
                                         raise PATCH for code only, MINOR for migrations that add,
-                                        MAJOR for destructive ones (needs --data-note);
-                                        --content: its products' names, descriptions and features replace
-                                        what the platform edited on the new-app page
+                                        MAJOR for destructive ones (needs --data-note)
   sleeksky promote <version> --to stg|ga [--notes "A|B"]
                                         move a release to the next channel (dev → stg → ga);
                                         only the app's admins promote to ga
@@ -56,6 +54,7 @@ const needApp = () => { if (!manifest) die(`No sleeksky.json in ${resolve(args.a
 const browser = !args["no-browser"];
 
 if (args.beta) die("--beta is gone: every publish goes to the dev channel. Then run sleeksky promote <version> --to stg.");
+if (args.content) console.warn("Warning: --content does nothing now: product content is edited in the platform admin.");
 if (command === "publish") { if (versionProblem(needApp())) die(versionProblem(manifest)); await publish(args, { controller, token: await tokenFor(controller, manifest.id, { browser }) }); }
 else if (command === "secret") {
   const token = process.env.SLEEKSKY_KEY || (await tokenFor(controller, needApp().id, { browser }));
