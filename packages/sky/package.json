@@ -41,7 +41,7 @@
     "cloudflare",
     "workers"
   ],
-  "homepage": "https://apps.sleeksky.com/docs",
+  "homepage": "https://one.sleeksky.com/docs",
   "license": "UNLICENSED",
   "publishConfig": {
     "access": "public"

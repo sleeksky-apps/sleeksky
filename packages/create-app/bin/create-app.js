@@ -37,4 +37,4 @@ Next:
 When it's ready (the platform creates the app with id ${id} on SleekSky and adds you to it):
   npx sleeksky publish   # publishes "version" from sleeksky.json; opens your browser to sign in the first time
 
-Docs: https://apps.sleeksky.com/docs`);
+Docs: https://one.sleeksky.com/docs`);

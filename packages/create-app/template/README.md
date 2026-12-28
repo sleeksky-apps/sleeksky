@@ -1,6 +1,6 @@
 # {{name}}
 
-A [SleekSky](https://apps.sleeksky.com/docs) app: one Cloudflare Worker. On the platform each customer gets their own
+A [SleekSky](https://one.sleeksky.com/docs) app: one Cloudflare Worker. On the platform each customer gets their own
 copy, with its own database, at `<name>.sleeksky.app`.
 
 ```bash

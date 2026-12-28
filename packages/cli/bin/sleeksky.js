@@ -31,10 +31,10 @@ Signing in: the first time, publish opens a page in your browser (--no-browser j
 email the platform added, check the code matches and approve. The sign-in lasts 30 days, kept in ~/.sleeksky.
 
 Environment
-  SLEEKSKY_CONSOLE   the console to publish to (default https://apps.sleeksky.com); or --console <url>
+  SLEEKSKY_CONSOLE   the console to publish to (default https://one.sleeksky.com); or --console <url>
   SLEEKSKY_KEY       the platform's own token, for its CI (skips signing in)
 
-Docs: https://apps.sleeksky.com/docs/releases`;
+Docs: https://one.sleeksky.com/docs/releases`;
 
 const { command, args } = parseArgs(process.argv.slice(2));
 if (typeof args.version === "string") die(`--version is gone: put "version": "${args.version}" in sleeksky.json and run sleeksky publish.`);
@@ -46,7 +46,7 @@ if (command === "create") {
   process.exit(r.status ?? 1);
 }
 
-const controller = String(args.console || process.env.SLEEKSKY_CONSOLE || "https://apps.sleeksky.com").replace(/\/$/, "");
+const controller = String(args.console || process.env.SLEEKSKY_CONSOLE || "https://one.sleeksky.com").replace(/\/$/, "");
 const manifestFile = join(resolve(args.app || "."), "sleeksky.json");
 const manifest = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, "utf8")) : null;
 const needApp = () => { if (!manifest) die(`No sleeksky.json in ${resolve(args.app || ".")}. Run this in your app's folder, or pass --app <dir>.`); return manifest; };

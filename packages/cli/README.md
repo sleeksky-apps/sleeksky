@@ -1,6 +1,6 @@
 # @sleeksky/cli
 
-Publish your app to the [SleekSky](https://apps.sleeksky.com/docs) platform.
+Publish your app to the [SleekSky](https://one.sleeksky.com/docs) platform.
 
 ```bash
 npm i -g @sleeksky/cli        # or run it with npx @sleeksky/cli
@@ -45,4 +45,4 @@ Commands:
   prints the sign-in link without opening it.
 
 Needs Node 20+ and Wrangler in the app's folder. `SLEEKSKY_CONSOLE` (or `--console <url>`) picks another console;
-the default is `https://apps.sleeksky.com`. `SLEEKSKY_KEY` is for the platform's own CI: it skips signing in.
+the default is `https://one.sleeksky.com`. `SLEEKSKY_KEY` is for the platform's own CI: it skips signing in.

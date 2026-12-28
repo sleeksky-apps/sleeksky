@@ -1,7 +1,7 @@
 # {{name}}: notes for AI coding agents
 
 This is a SleekSky app: one Cloudflare Worker that each customer gets their own copy of. `sleeksky.json` is its
-manifest. Docs: https://apps.sleeksky.com/docs (manifest, runtime, sky-api, sign-in).
+manifest. Docs: https://one.sleeksky.com/docs (manifest, runtime, sky-api, sign-in).
 With Claude Code, the `sleeksky` plugin has the full guide:
 `/plugin marketplace add sleeksky-apps/plugins`, then `/plugin install sleeksky@sleeksky`.
 

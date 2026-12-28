@@ -1,6 +1,6 @@
 # @sleeksky/sky
 
-The `SKY` binding for [SleekSky](https://apps.sleeksky.com/docs) apps, so one app runs on the platform and on its
+The `SKY` binding for [SleekSky](https://one.sleeksky.com/docs) apps, so one app runs on the platform and on its
 own (`npm run dev`, or a deploy on someone's own Cloudflare account) **with the same code**.
 
 - `@sleeksky/sky`: the client. `sky(env, path, { body })` calls the platform API; `skyInfo(env)` is init, cached for

@@ -1,6 +1,6 @@
 {
   "name": "@sleeksky/cli",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "Publish apps to the SleekSky platform: releases and app secrets.",
   "type": "module",
   "bin": {
@@ -20,7 +20,7 @@
     "workers",
     "cli"
   ],
-  "homepage": "https://apps.sleeksky.com/docs",
+  "homepage": "https://one.sleeksky.com/docs",
   "license": "UNLICENSED",
   "publishConfig": {
     "access": "public"

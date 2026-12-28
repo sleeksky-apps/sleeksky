@@ -1,5 +1,5 @@
 // Local development and running on its own. On the platform, SleekSky uploads the same code with its own bindings
-// (DB, SKY) and variables (APP_ID, CONSOLE_URL, …) and never reads this file: see https://apps.sleeksky.com/docs/runtime.
+// (DB, SKY) and variables (APP_ID, CONSOLE_URL, …) and never reads this file: see https://one.sleeksky.com/docs/runtime.
 {
   "name": "{{id}}",
   "main": "src/index.js",

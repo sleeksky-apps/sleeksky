@@ -1,6 +1,6 @@
 # @sleeksky/create-app
 
-Start a new [SleekSky](https://apps.sleeksky.com/docs) app:
+Start a new [SleekSky](https://one.sleeksky.com/docs) app:
 
 ```bash
 npm create @sleeksky/app my-app

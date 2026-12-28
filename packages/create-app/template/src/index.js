@@ -1,5 +1,5 @@
 // {{name}}: a SleekSky app. One Worker that runs on its own (`npm run dev`) and on the platform, where each customer
-// gets their own copy with its own database. Docs: https://apps.sleeksky.com/docs
+// gets their own copy with its own database. Docs: https://one.sleeksky.com/docs
 //
 // It talks to the platform only over env.SKY, and the code is the same either way: on the platform SKY is the
 // platform's, and running on its own it's this Worker's own `Sky` entrypoint from @sleeksky/sky/standalone (bound in

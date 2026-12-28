@@ -7,7 +7,7 @@
 | [`@sleeksky/sky`](packages/sky) | The SKY client, and the stand-in that lets an app run on its own with the same code |
 | [`sleeksky`](packages/sleeksky) | Points to `@sleeksky/cli` |
 
-Claude Code plugin: [sleeksky-apps/plugins](https://github.com/sleeksky-apps/plugins). Docs: https://apps.sleeksky.com/docs
+Claude Code plugin: [sleeksky-apps/plugins](https://github.com/sleeksky-apps/plugins). Docs: https://one.sleeksky.com/docs
 
 ## Publishing
 
