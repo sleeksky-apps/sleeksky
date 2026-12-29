@@ -3,7 +3,7 @@
 // Costs are the providers' own (the platform adds its markup; here there is none).
 
 const DAY = 86_400_000;
-const FEATURE_NAMES = { openrouter: "AI", dataforseo: "SEO data", phone: "Texts and calls" };
+const FEATURE_NAMES = { openrouter: "AI", dataforseo: "SEO data", phone: "Texts and calls", location: "Maps" };
 const ready = new WeakSet();
 
 async function table(db) {

@@ -27,6 +27,7 @@ import { mcpStandin } from "./mcp-standin.js";
 import { wrapShared } from "./shared-local.js";
 import { vectorsLocal } from "./vectors-local.js";
 import { meterResponse, usageLocal } from "./usage-local.js";
+import { LOCATION_PATH, locationReady, locationTicketLocal, serveLocation } from "./location-local.js";
 import { SIGNATURE_HEADER, callSkyUsers, serveRoles, serveUsers, signSkyCall, skyCallKey } from "./sky-call.js";
 import {
   ALLOWANCE_USED, LOCAL_MAIL_DOMAIN, LOCAL_PATH, LocalError, appOrigin, consoleUrl, convDomain, knowOrigin, localAllowance, localApi, localConsole,
@@ -112,10 +113,11 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 /**
  * The app's own keys for the platform services. Default: env vars. Pass `keys(env)` to createSky when the app keeps
  * them somewhere else (its settings table). Returns { openrouter?: string, dataforseo?: { login, password } or the
- * base64 of "login:password" }.
+ * base64 of "login:password", maps?: a Google Maps key }.
  */
 const envKeys = (env) => ({
   openrouter: env.OPENROUTER_API_KEY || null,
+  maps: env.GOOGLE_MAPS_KEY || null,
   dataforseo: env.DATAFORSEO_LOGIN && env.DATAFORSEO_PASSWORD ? { login: env.DATAFORSEO_LOGIN, password: env.DATAFORSEO_PASSWORD } : null,
 });
 
@@ -296,6 +298,7 @@ async function handle(req, env, options) {
     const keys = await keysOf(), services = [];
     if (keys.openrouter) services.push("ai");
     if (keys.dataforseo) services.push("dataforseo");
+    if (locationReady(env, keys.maps)) services.push("location");
     return json({
       app: { id: env.SKY_APP_ID || "local", name: options.name || env.APP_NAME || "My app", subdomain: null, product: null, account: null },
       // A short ttl: answering is local and cheap, and a key saved in the app's settings should show up soon.
@@ -511,6 +514,11 @@ async function handle(req, env, options) {
       apps: [one({ id: self, name: options.name || env.APP_NAME || "My app", url: "/" }, true), ...others.map((a) => one(a, false))] });
   }
   if (path.startsWith("/api/app/agent/")) return agentApi(req, env, options, path, caller);
+
+  // The location picker (location-local.js); withSky serves its page and forwards here.
+  if (path === "/api/app/location/ticket" && m === "POST") return json(await locationTicketLocal(env, (await keysOf()).maps, caller, await readJson(req)));
+  if (path === "/_standalone/location" || path.startsWith("/_standalone/location/"))
+    return serveLocation(req, env, (await keysOf()).maps || null, path.slice("/_standalone/location".length), url.search, req.headers.get("x-sky-origin") || appOrigin(env));
 
   // Locally: phone numbers, texts, calls, domains, billing and the team, from the local console's state (local.js).
   if (localMode(env)) { const r = await localApi(req, env, path, caller, readJson); if (r) return r; }
@@ -836,6 +844,13 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [],
           if (!env.SKY) return new Response("Bind SKY to the Sky entrypoint to connect accounts.", { status: 503 });
           return env.SKY.fetch(`https://sky/_standalone/connect${url.pathname.slice(CONNECT_PATH.length)}${url.search}`, {
             headers: { cookie: req.headers.get("cookie") || "", "x-sky-origin": url.origin }, redirect: "manual",
+          });
+        }
+        // The location picker's page, by the same way.
+        if (url.pathname === LOCATION_PATH || url.pathname.startsWith(`${LOCATION_PATH}/`)) {
+          if (!env.SKY) return new Response("Bind SKY to the Sky entrypoint to use the location picker.", { status: 503 });
+          return env.SKY.fetch(`https://sky/_standalone/location${url.pathname.slice(LOCATION_PATH.length)}${url.search}`, {
+            method: req.method, headers: { "x-sky-origin": url.origin }, ...(req.method === "POST" ? { body: await req.text() } : {}),
           });
         }
         if (url.pathname.startsWith(`${CONSOLE}/`)) return console_(req, env, url, name || env.APP_NAME || "this app");

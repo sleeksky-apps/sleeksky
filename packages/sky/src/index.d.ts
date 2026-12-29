@@ -222,6 +222,8 @@ export function reportImage(env: SkyEnv, as: SkyAs, id: string): Promise<Respons
 export function myReports(env: SkyEnv, as: SkyAs): Promise<MyReport[]>;
 /** An agent app reporting a problem it noticed in another of the person's apps (issue on that app, source ai). */
 export function reportAppProblem(env: SkyEnv, as: SkyAs, appId: string, report: { type: "bug" | "annoyance" | "idea"; text: string; tool?: string }): Promise<{ ok: true; id: string }>;
+/** A one-time link to the location picker for the person on this request (manifest `location: true`), for @sleeksky/sky/location pickLocation. SkyError 402: no balance left. */
+export function locationTicket(env: SkyEnv, req: Request): Promise<{ url: string; expires_at: number }>;
 export function skyUsage(env: any, opts?: { as?: Request | string | null }): Promise<SkyUsage>;
 
 /** One app in the switcher list. url opens it (signed in, through the platform's sign-in where it has one). */

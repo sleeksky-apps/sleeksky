@@ -4,10 +4,12 @@ export interface SkyKeys {
   openrouter?: string | null;
   /** { login, password }, or the base64 of "login:password". */
   dataforseo?: { login: string; password: string } | string | null;
+  /** A Google Maps key for the location picker. */
+  maps?: string | null;
 }
 
 export interface SkyOptions {
-  /** The app's own service keys (default: env OPENROUTER_API_KEY, DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD). */
+  /** The app's own service keys (default: env OPENROUTER_API_KEY, DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD, GOOGLE_MAPS_KEY). */
   keys?: (env: any) => SkyKeys | Promise<SkyKeys>;
   /**
    * Send an email (default: Resend with RESEND_API_KEY and MAIL_FROM; logged with DEV_SIGNIN=1). `to` is an array for

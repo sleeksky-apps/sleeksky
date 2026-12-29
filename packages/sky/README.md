@@ -283,6 +283,37 @@ await mcpConnections.revoke(env, id, email);  // disconnect one
 `mcpIdentity` trusts the headers only on the platform (`APP_ID`) or behind `withSky({ mcp })`, which plays the
 platform's part when the app runs on its own (see **MCP** below). See the platform docs (MCP) for the manifest block.
 
+## A place on a map (`@sleeksky/sky/location`)
+
+Ask a person for a location: a pop-up map (full screen on phones) where they search an address, place the pin and
+confirm. You get the point and store it; the platform keeps neither the address nor the point.
+
+```json
+{ "location": true }
+```
+
+```js
+// Worker: a one-time link for the person signed in on this request
+import { locationTicket, SkyError } from "@sleeksky/sky";
+if (url.pathname === "/api/location" && req.method === "POST") {
+  try { return Response.json(await locationTicket(env, req)); }
+  catch (e) { return Response.json({ error: e.message }, { status: e instanceof SkyError ? e.status : 500 }); }
+}
+
+// Page
+import { pickLocation, directionsUrl } from "@sleeksky/sky/location";
+const point = await pickLocation({ address: project.address, lat: project.lat, lng: project.lng, color: "#0f766e" });
+if (point) await save(point);              // { lat, lng }, 5 decimals (about a meter); null when they closed it
+link.href = directionsUrl(point);          // opens their maps app; free, no key
+```
+
+- `ticket`: your route when it isn't `/api/location`, or a function that returns `{ url }`. `dark` and `label` are optional.
+- Choosing a search result only moves the map; the person places the pin. Google limits how long its own coordinates may be kept, and a point a person placed is yours.
+- Each opening is charged to the account as usage (**Maps**), plus any searching. With no balance left the ticket is refused (`402`), and the pop-up shows your route's `error`.
+- `skyHas(env, "location")`: hide the button when it's false.
+- An app with a Content-Security-Policy needs `frame-src https://maps.sleeksky.com`.
+- On its own: set `GOOGLE_MAPS_KEY` (Maps JavaScript API and Places API (New), limited to your address). Without it you get a practice map with made-up results.
+
 ## Reports from people (`reportProblem`)
 
 Give people a way to tell you something's wrong, or what they'd like: a "Report a problem" item in your app's menu
@@ -397,6 +428,7 @@ the top of the page. The 0.24 helpers (`ready()`, `share()`, `onBack()`, …) st
 | `GET https://sky/api/app/usage` | From the stand-in's own meter: every OpenRouter and DataForSEO call it passes on is recorded in a `sky_usage` table of `env.DB` (with the person, when the app called as someone), at the providers' own prices |
 | `GET https://sky/api/app/billing`, `POST …/billing/auto-topup` | Locally: the local console's balance, card and top-up settings, with the platform's answers (`401`/`403` unless an owner calls as themselves, `409 no_card`, `402 card_declined`, `result: "charged"` or `"enough"`). Deployed on its own: not offered (`404`) |
 | `https://sky/api/app/phone/…` | Locally: the local console's numbers (one to start, `+15555550100`, texting approved), with the platform's checks: `sms` (`201 {id, status, segments, priceCents: 0}`; `409` for a number not approved or a person who replied STOP, `402` without a card or balance), `call` (click-to-call, `ringing` until the console says how it ended; not `browser`), `calls/<id>`, `calls/<id>/record` and `calls/<id>/recording` (a WAV). Buying and releasing: `410`, as on the platform. Deployed on its own: `404` |
+| `/api/app/location/ticket` | A link to the location picker, served by your app at `/_sky/console/location`; the link works until it expires (2 minutes), not just once. |
 | `https://openrouter.ai/api/v1/…`, `https://api.dataforseo.com/v3/…` | The same endpoints the platform offers, with your keys; no key → `503`. DataForSEO: any endpoint, `GET` or `POST`, except `appendix/…`, `tasks_ready`, `tasks_fixed`, `id_list` and `errors` (0.27+). Chat completions report their usage, as on the platform |
 | `POST https://sky/auth/token` | Swaps a code from the sign-in page below; the answer carries a `session` |
 | `POST https://sky/auth/signout`, `POST https://sky/api/app/jobs/token` | As on the platform. User tokens are signed with a key derived from `SKY_SECRET` (the development secret with `DEV_SIGNIN=1`), and modes come from `createSky({ users: manifest.sky?.users })`. Nothing is stored, so a signed-out session stays valid until it expires |
@@ -492,6 +524,7 @@ where the model would just be copying data (hundreds of records, a fixed daily f
 | `RESEND_API_KEY`, `MAIL_FROM` | Sign-in emails and `/api/app/mail/send`, sent from `MAIL_FROM` (the platform uses `noreply+<subdomain>@mail.sleeksky.app`). Locally without them, emails are logged. Or pass `mail` to `createSky`. |
 | `MAIL_CONVERSATION_DOMAIN` | `/api/app/mail/conversation/send` sends from `<from>@` this domain (the platform uses `<from>--<subdomain>@sleeksky.app`). Verify it with your mail provider, and route its mail to your app yourself if you want replies. Without it, conversational mail comes from `MAIL_FROM`. |
 | `OPENROUTER_API_KEY`, `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` | Your own service keys. Or pass `keys` to `createSky`. |
+| `GOOGLE_MAPS_KEY` | The location picker. Without it, a practice map. Or pass `keys.maps` to `createSky`. |
 | `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN`, `SKY_DATASETS` | Reading Analytics Engine; `SKY_DATASETS` maps binding to dataset (`{"PAGEVIEWS":"my_pageviews"}`). |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Your own OAuth clients for connections (on the platform, the platform's are used). Or pass `oauth` to `createSky`. |
 | `APP_NAME`, `APP_URL` | Shown in init and emails; the origin used when running schedules. |
