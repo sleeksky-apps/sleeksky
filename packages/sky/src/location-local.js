@@ -3,7 +3,7 @@
 // stored, so unlike the platform's one can be opened again until it expires (two minutes).
 
 import { ALLOWANCE_USED, LocalError, localMode, outOfCredit } from "./local.js";
-import { locationErrorPage, locationHeaders, locationPage } from "./location-page.js";
+import { locationErrorPage, locationHeaders, locationPage, locationViewHeaders, locationViewPage } from "./location-page.js";
 import { devSignin, isLocal, secretOf, sign, verify } from "./tokens.js";
 import { meterLocal } from "./usage-local.js";
 
@@ -27,6 +27,10 @@ export async function locationTicketLocal(env, key, caller, b) {
   try { origin = new URL(String(b?.origin ?? "")).origin; } catch { throw new LocalError("origin must be one of this app's own addresses."); }
   const own = env.APP_URL ? new URL(env.APP_URL).origin : null;
   if (origin !== own && !(localMode(env) && isLocal(origin))) throw new LocalError("origin must be one of this app's own addresses.");
+  if (b.view === true) {
+    const view = await sign(secretFor(env, origin), { kind: "location-view", origin }, 120);
+    return { url: `${origin}${LOCATION_PATH}/view?ticket=${encodeURIComponent(view)}`, expires_at: Date.now() + 120_000 };
+  }
   if (localMode(env) && (await outOfCredit(env))) throw new LocalError(ALLOWANCE_USED, 402);
   const ticket = await sign(secretFor(env, origin), { kind: "location", origin, email: caller.email, name: caller.name || "" }, 120);
   return { url: `${origin}${LOCATION_PATH}?ticket=${encodeURIComponent(ticket)}`, expires_at: Date.now() + 120_000 };
@@ -42,6 +46,11 @@ export async function serveLocation(req, env, key, sub, search, origin) {
     const n = (x, max) => (Number.isInteger(x) && x > 0 ? Math.min(x, max) : 0), searches = n(b.searches, 200), places = n(b.places, 50);
     if (searches || places) await meterLocal(env.DB, "location", "Address search", { cost: searches * LOCATION_PRICES.search + places * LOCATION_PRICES.place }, p);
     return new Response(null, { status: 204 });
+  }
+  if (sub === "/view" && req.method === "GET") {
+    const nonce = crypto.randomUUID().replace(/-/g, ""), v = await verify(secret, new URLSearchParams(search).get("ticket"), "location-view");
+    if (!v) return new Response(locationErrorPage({ nonce, origin: null, message: "This map has expired. Reload the page to see it." }), { status: 410, headers: locationHeaders({ nonce, origin: "'none'" }) });
+    return new Response(locationViewPage({ nonce, origin: v.origin, key }), { headers: locationViewHeaders({ nonce, origin: v.origin }) });
   }
   if (sub || req.method !== "GET") return new Response("Not found", { status: 404 });
   const nonce = crypto.randomUUID().replace(/-/g, "");

@@ -49,6 +49,20 @@ test("a signed-in person gets a ticket whose page only their app can frame, and 
   assert.equal((await app.fetch(new Request(`${O}/_sky/console/location?ticket=bad`), env, {})).status, 410);
 });
 
+test("the small map of a saved point is free, and only the app can frame it", async () => {
+  const env = world(), req = await person(env), app = withSky({ fetch: () => new Response("app") });
+  await assert.rejects(locationTicket(env, new Request(`${O}/api/location/view`), { view: true }), { status: 401 });
+  const { url } = await locationTicket(env, req(), { view: true });
+  assert.ok(url.startsWith(`${O}/_sky/console/location/view?ticket=`));
+  const res = await app.fetch(new Request(url), env, {});
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-security-policy"), /frame-src https:\/\/www\.google\.com;.*frame-ancestors http:\/\/localhost:8787$/);
+  assert.equal((await skyUsage(env)).month, 0);
+  // Its ticket doesn't open the picker, which is charged.
+  assert.equal((await app.fetch(new Request(url.replace("/view", "")), env, {})).status, 410);
+  assert.equal((await app.fetch(new Request(`${O}/_sky/console/location/view?ticket=bad`), env, {})).status, 410);
+});
+
 test("deployed on its own it needs a key", async () => {
   const env = world({ DEV_SIGNIN: undefined, APP_URL: "https://app.example.com" });
   assert.equal(await skyHas(env, "location"), false);

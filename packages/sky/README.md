@@ -286,7 +286,7 @@ platform's part when the app runs on its own (see **MCP** below). See the platfo
 ## A place on a map (`@sleeksky/sky/location`)
 
 Ask a person for a location: a pop-up map (full screen on phones) where they search an address, place the pin and
-confirm. You get the point and store it; the platform keeps neither the address nor the point.
+confirm. You get the point and the address, and store them; the platform keeps neither the address nor the point.
 
 ```json
 { "location": true }
@@ -303,16 +303,37 @@ if (url.pathname === "/api/location" && req.method === "POST") {
 // Page
 import { pickLocation, directionsUrl } from "@sleeksky/sky/location";
 const point = await pickLocation({ address: project.address, lat: project.lat, lng: project.lng, color: "#0f766e" });
-if (point) await save(point);              // { lat, lng }, 5 decimals (about a meter); null when they closed it
+if (point) await save(point);              // { lat, lng, address }, 5 decimals (about a meter); null when they closed it
 link.href = directionsUrl(point);          // opens their maps app; free, no key
 ```
 
+To show a point you saved, put a small map in the page (0.29+). It uses Google's embedded map, which is free: nothing is
+charged, so unlike the picker it may load with the page.
+
+```js
+// Worker, for GET /api/location/view
+return Response.json(await locationTicket(env, req, { view: true }));
+// Page: fills the element, so give it a height; loads when it's about to be seen
+const remove = showLocation(el, { lat, lng, color: "#0f766e", onError: () => { el.hidden = true; } });
+```
+
+The map stays still, with your pin in the middle and no coordinates shown; link to `directionsUrl` for the rest.
+
+For many places on one map, pass `points` instead of `lat` and `lng`. The map fits them all (up to 500), it's still one
+free map, and `onPick` makes the pins clickable, with each one's `label` on hover. Pins that would
+cover each other show as one with their number; clicking it zooms in on them:
+
+```js
+showLocation(el, { points: jobs.map((j) => ({ id: j.id, lat: j.lat, lng: j.lng, color: j.color, label: j.name })), onPick: (id) => open(id) });
+```
+
 - `ticket`: your route when it isn't `/api/location`, or a function that returns `{ url }`. `dark` and `label` are optional.
+- `address` (0.29+) is what the search box held when they confirmed: the address you passed, or the one they chose or typed instead; `""` when empty. Put it in your address field, where they can still edit it.
 - Choosing a search result only moves the map; the person places the pin. Google limits how long its own coordinates may be kept, and a point a person placed is yours.
 - Each opening is charged to the account as usage (**Maps**), plus any searching. With no balance left the ticket is refused (`402`), and the pop-up shows your route's `error`.
 - `skyHas(env, "location")`: hide the button when it's false.
 - An app with a Content-Security-Policy needs `frame-src https://maps.sleeksky.com`.
-- On its own: set `GOOGLE_MAPS_KEY` (Maps JavaScript API and Places API (New), limited to your address). Without it you get a practice map with made-up results.
+- On its own: set `GOOGLE_MAPS_KEY` (Maps JavaScript API, Places API (New) and Maps Embed API, limited to your address). Without it you get a practice map with made-up results.
 
 ## Reports from people (`reportProblem`)
 

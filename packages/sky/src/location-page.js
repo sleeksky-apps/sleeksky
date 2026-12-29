@@ -3,11 +3,14 @@
 // sleeksky-packages/packages/sky/src/location-page.js (the stand-in's). Change both together.
 //
 // Messages with the page that opened it, all { type: "sky:location", event, … }, checked by origin on both sides:
-//   picker → app   ready | confirmed { id, lat, lng } | canceled { id } | failed { id, message }
+//   picker → app   ready | confirmed { id, lat, lng, address } | canceled { id } | failed { id, message }
 //   app → picker   open { id, address?, lat?, lng?, color?, dark? }: never in the URL, so addresses stay out of logs
+//   app → view     show { lat, lng, color? } or { points: [{ id, lat, lng, color?, label? }], pick? }, to the small map (locationViewPage)
+//   view → app     ready | picked { id }: a pin was clicked, when the app asked for that
 //
 // Search only moves the map; the person places the pin. So the point an app saves is one a person chose, not a
-// coordinate Google returned (which may be kept for 30 days only). Nothing but that point leaves the page.
+// coordinate Google returned (which may be kept for 30 days only). With it goes the address as it
+// stands in the search box: the one they came with, chose or typed. Nothing else leaves the page.
 //
 // With no Google key (local development) it draws a practice map with made-up search results and the same behavior.
 
@@ -40,6 +43,112 @@ export function locationPage({ nonce, origin, key = null, usage = null, near = n
   return page(nonce, BODY, `const C = ${lit({ origin, key, usage, near })};\n${SCRIPT}`);
 }
 
+/** The headers for the small map: like the picker's, but it runs no script of Google's, only frames its embedded map. */
+export function locationViewHeaders({ nonce, origin }) {
+  return {
+    ...locationHeaders({ nonce, origin }), "permissions-policy": "geolocation=()",
+    "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-src https://www.google.com; base-uri 'none'; form-action 'none'; frame-ancestors ${origin}`,
+  };
+}
+
+/** A small map of the points the app saved (showLocation), with Google's free embedded map. key: null for the practice map. */
+export function locationViewPage({ nonce, origin, key = null }) {
+  return page(nonce, `<div class="map" id="map"></div>`, `const C = ${lit({ origin, key })};\n${VIEW}`);
+}
+
+const VIEW = String.raw`
+let shown = false;
+const TILE = 256, MAX = 16, CLOSE = 18;
+// Google's map projection: where a point is on a world one unit wide.
+const mx = (lng) => (lng + 180) / 360;
+const my = (lat) => { const s = Math.sin(Math.max(-85, Math.min(85, lat)) * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
+const lngOf = (x) => ((((x % 1) + 1) % 1) * 360) - 180;
+const latOf = (y) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI;
+const okPoint = (p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng) && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180;
+
+/** The closest zoom and its center that show every point, clear of Google's links and with room for the pins. */
+function fit(pts, w, h, max = MAX) {
+  if (pts.length === 1) return { z: MAX, x: pts[0].x, y: pts[0].y };
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), pad = { t: 60, b: 40, s: 40 };
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  let z = max;
+  while (z > 1 && ((x1 - x0) * TILE * 2 ** z > Math.max(40, w - pad.s * 2) || (y1 - y0) * TILE * 2 ** z > Math.max(40, h - pad.t - pad.b))) z--;
+  return { z, x: (x0 + x1) / 2, y: (y0 + y1) / 2 - (pad.t - pad.b) / 2 / (TILE * 2 ** z) };
+}
+
+addEventListener("message", (e) => {
+  const d = e.data;
+  if (shown || e.source !== parent || e.origin !== C.origin || !d || d.type !== "sky:location" || d.event !== "show") return;
+  const pts = (Array.isArray(d.points) ? d.points : [d]).filter(okPoint).slice(0, 500).map((p) => ({ ...p, color: p.color || d.color, x: mx(p.lng), y: my(p.lat) }));
+  if (!pts.length) return;
+  shown = true;
+  // Points on both sides of the 180th meridian: measure from the widest empty stretch, so they stay together.
+  const xs = pts.map((p) => p.x).sort((a, b) => a - b);
+  let cut = 0, gap = xs[0] + 1 - xs[xs.length - 1];
+  for (let i = 1; i < xs.length; i++) if (xs[i] - xs[i - 1] > gap) { gap = xs[i] - xs[i - 1]; cut = xs[i]; }
+  for (const p of pts) if (p.x < cut) p.x += 1;
+
+  const el = document.getElementById("map"), pins = document.createElement("div");
+  const all = document.createElement("button");
+  all.type = "button"; all.className = "vall"; all.textContent = "Show all"; all.hidden = true;
+  all.addEventListener("click", () => { view = pts; draw(); });
+  let frame = null, at = "", view = pts; // view: the points it's fitted to, all of them or one group
+  if (C.key) {
+    // The plain map with pins of ours: Google's own comes with a box that shows the coordinates, and there's only one.
+    frame = document.createElement("iframe"); const still = document.createElement("div");
+    frame.title = "Map"; frame.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0";
+    // It doesn't pan, or the pins would be wrong; scrolling over it scrolls the page. Google's links stay usable: along the bottom, top left, and the satellite switch.
+    still.style.cssText = "position:absolute;inset:0 0 28px 0;clip-path:polygon(170px 0,100% 0,100% 100%,60px 100%,60px calc(100% - 34px),0 calc(100% - 34px),0 56px,170px 56px)";
+    el.append(frame, still);
+  } else {
+    const box = document.createElement("div"), note = document.createElement("i");
+    box.className = "practice"; box.style.cssText = "cursor:default;touch-action:auto"; note.textContent = "Practice map: no Google key is set up here";
+    box.append(note); el.append(box);
+  }
+  el.append(pins, all);
+  /** Where each pin goes, in pixels from the middle, with the ones that would overlap together. */
+  function group(v) {
+    const k = TILE * 2 ** v.z, out = [];
+    for (const p of pts) {
+      const x = (p.x - v.x) * k, y = (p.y - v.y) * k, near = out.find((g) => Math.hypot(g.x - x, g.y - y) < 24);
+      if (near) near.of.push(p); else out.push({ x, y, of: [p] });
+    }
+    // As close as it gets, places at one spot stand side by side instead.
+    if (v.z < CLOSE) return out;
+    return out.flatMap((g) => g.of.map((p, i) => ({ x: g.x + (i - (g.of.length - 1) / 2) * 28, y: g.y, of: [p] })));
+  }
+  function draw() {
+    const v = fit(view, el.clientWidth, el.clientHeight, view === pts ? MAX : CLOSE), next = v.z + "&center=" + encodeURIComponent(latOf(v.y).toFixed(6) + "," + lngOf(v.x).toFixed(6));
+    if (next === at) return;
+    at = next;
+    // replace: a map that's redrawn mustn't add a step to the person's Back button.
+    if (frame) { const src = "https://www.google.com/maps/embed/v1/view?key=" + encodeURIComponent(C.key) + "&zoom=" + next; if (frame.src) { const f = frame.cloneNode(); f.src = src; frame.replaceWith(f); frame = f; } else frame.src = src; }
+    all.hidden = view === pts;
+    // The lowest on the map last, so its pin is in front.
+    pins.replaceChildren(...group(v).sort((a, b) => a.y - b.y).map((g) => {
+      // The point is at the pin's tip. Pins that would hide each other are one, with their number, which opens closer up.
+      const many = g.of.length > 1, p = g.of[0], press = many || d.pick;
+      const pin = document.createElement(press ? "button" : "div"), drop = document.createElement("span");
+      pin.className = many ? "vpin many" : "vpin"; pin.style.left = "calc(50% + " + g.x.toFixed(1) + "px)"; pin.style.top = "calc(50% + " + g.y.toFixed(1) + "px)";
+      if (many) drop.textContent = g.of.length; else drop.style.background = CSS.supports("color", p.color || "") ? p.color : "#ea4335";
+      pin.append(drop);
+      const names = g.of.map((x) => x.label).filter(Boolean).map((x) => String(x).slice(0, 120));
+      if (names.length) { const b = document.createElement("b"); b.textContent = names.slice(0, 4).join("\n") + (names.length > 4 ? "\nand " + (names.length - 4) + " more" : ""); pin.append(b); }
+      if (press) { pin.type = "button"; pin.addEventListener("click", () => { if (many) { view = g.of; draw(); all.focus(); } else parent.postMessage({ type: "sky:location", event: "picked", id: p.id }, C.origin); }); }
+      return pin;
+    }));
+    // A name near a side opens away from it.
+    for (const b of pins.querySelectorAll("b")) { const r = b.getBoundingClientRect(), over = Math.max(0, 6 - r.left) || Math.min(0, el.clientWidth - 6 - r.right); if (over) b.style.marginLeft = over + "px"; if (r.top < 4) b.classList.add("under"); }
+  }
+  draw();
+  let later = 0;
+  addEventListener("resize", () => { clearTimeout(later); later = setTimeout(draw, 250); });
+});
+// The ticket stays out of anything that reads this page's address.
+try { history.replaceState(null, "", location.pathname); } catch (e) { /* not important */ }
+if (parent !== window) parent.postMessage({ type: "sky:location", event: "ready" }, C.origin);
+`;
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const lit = (v) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/[\u2028\u2029]/g, (c) => "\\u" + c.charCodeAt(0).toString(16));
 const page = (nonce, body, script) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -50,6 +159,19 @@ const STYLE = `
 :root{color-scheme:light;--bg:#fff;--fg:#1c1e21;--dim:#6b7280;--line:#e2e4e8;--field:#f4f5f7;--hover:#eef0f3;--accent:#2563eb;--on:#fff}
 :root.dark{color-scheme:dark;--bg:#1f2023;--fg:#f1f2f4;--dim:#a2a7b0;--line:#3a3c41;--field:#2b2d31;--hover:#34363b}
 *{box-sizing:border-box}
+.vpin{position:absolute;width:26px;height:32px;margin:-32px 0 0 -13px;padding:0;border:0;background:none;pointer-events:none}
+.vpin>span{display:block;width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:3px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.45)}
+.vpin>b{position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);width:max-content;max-width:220px;padding:4px 9px;border-radius:7px;background:rgba(20,22,26,.9);color:#fff;font-size:13px;font-weight:600;line-height:1.3;visibility:hidden;pointer-events:none}
+.vpin.many{width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:auto}
+.vpin.many>span{width:34px;height:34px;border-radius:50%;transform:none;display:grid;place-items:center;background:#1c1e21;color:#fff;font-size:14px;font-weight:700}
+.vpin>b{white-space:pre-line}
+.vpin.many>b{max-width:320px}
+.vall{position:absolute;top:10px;right:10px;z-index:3;height:36px;padding:0 14px;border:0;border-radius:8px;background:#fff;color:#1c1e21;font-size:14px;font-weight:600;box-shadow:0 1px 5px rgba(0,0,0,.3)}
+.vall[hidden]{display:none}
+.vpin>b.under{bottom:auto;top:calc(100% + 5px)}
+button.vpin{pointer-events:auto}
+button.vpin:hover,button.vpin:focus-visible{z-index:2}
+button.vpin:hover>b,button.vpin:focus-visible>b{visibility:visible}
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
 body{display:flex;flex-direction:column}
 button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -343,7 +465,7 @@ clear.addEventListener("click", () => { q.value = ""; clear.hidden = true; asked
 // ---------------------------------------------------------------- buttons
 
 $("no").addEventListener("click", () => end("canceled"));
-ok.addEventListener("click", () => { if (point) end("confirmed", { lat: round(point.lat), lng: round(point.lng) }); });
+ok.addEventListener("click", () => { if (point) end("confirmed", { lat: round(point.lat), lng: round(point.lng), address: q.value.trim() }); });
 addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   e.preventDefault();

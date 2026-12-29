@@ -241,10 +241,14 @@ export function setAppPreview(env, image) {
  * A one-time link to the platform's location picker, for the person on this request (manifest `location: true`). Answer
  * your page with it: its pickLocation (@sleeksky/sky/location) opens it. Each opening is charged to the account's usage
  * balance: SkyError 402 when that's used up, 401 when nobody is signed in. skyHas(env, "location"): whether it's there.
+ * view: true (0.29+) is for showLocation instead: a small map of a point you saved. Free, and never a 402.
  */
-export function locationTicket(env, req) {
-  // The address the browser is on: behind a dev server's proxy, that's only in the Origin header.
-  return sky(env, "/api/app/location/ticket", { body: { origin: req.headers.get("origin") || new URL(req.url).origin }, as: req });
+export function locationTicket(env, req, { view = false } = {}) {
+  // The address the browser is on: behind a dev server's proxy, that's only in the Origin header (or Referer, on a GET).
+  const from = req.headers.get("origin") || req.headers.get("referer");
+  let origin = new URL(req.url).origin;
+  try { if (from) origin = new URL(from).origin; } catch { /* "null" */ }
+  return sky(env, "/api/app/location/ticket", { body: { origin, ...(view ? { view: true } : {}) }, as: req });
 }
 
 /** Forget the cached init (tests, or after a change the app made itself). */

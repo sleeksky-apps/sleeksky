@@ -1,7 +1,7 @@
 // @sleeksky/sky/location: ask a person for a place on a map (browser code, not the Worker).
 //
 //   const at = await pickLocation({ ticket: "/api/location", address: project.address, lat: project.lat, lng: project.lng });
-//   if (at) await save(at.lat, at.lng);        // null: they closed it
+//   if (at) await save(at.lat, at.lng, at.address);        // null: they closed it
 //
 // The map, its search and its key are the platform's: pickLocation opens the platform's picker (location-page.js) in an
 // iframe over the page. `ticket` is the app's own route, which answers with locationTicket(env, req) from @sleeksky/sky.
@@ -13,9 +13,9 @@ let open = null;
 const style = (el, s) => { Object.assign(el.style, s); return el; };
 const num = (x) => (x === null || x === undefined || x === "" ? undefined : Number(x));
 
-async function getTicket(ticket) {
+async function getTicket(ticket, method = "POST") {
   if (typeof ticket === "function") return ticket();
-  const res = await fetch(ticket, { method: "POST", headers: { accept: "application/json" } });
+  const res = await fetch(ticket, { method, headers: { accept: "application/json" } });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "The map isn't available right now. Please try again.");
   return data;
@@ -28,7 +28,8 @@ function pageIsDark() {
 }
 
 /**
- * Open the picker and wait for the person: { lat, lng } (5 decimals), or null when they close it. Problems (no balance,
+ * Open the picker and wait for the person: { lat, lng, address } (5 decimals; the address as the search box had it, "" when
+ * empty), or null when they close it. Problems (no balance,
  * no connection) are shown to the person in the pop-up, and resolve to null when they close it.
  */
 export function pickLocation({ ticket = "/api/location", address, lat, lng, color, dark = pageIsDark(), label = "Choose a location" } = {}) {
@@ -101,7 +102,7 @@ function run({ ticket, address, lat, lng, color, dark, label }) {
       } else if (d.event === "failed") problem(String(d.message || "The map isn't available right now. Please try again."));
       else if (d.id !== id) return;
       else if (d.event === "canceled") finish(null);
-      else if (d.event === "confirmed" && Number.isFinite(d.lat) && Number.isFinite(d.lng) && Math.abs(d.lat) <= 90 && Math.abs(d.lng) <= 180) finish({ lat: d.lat, lng: d.lng });
+      else if (d.event === "confirmed" && Number.isFinite(d.lat) && Number.isFinite(d.lng) && Math.abs(d.lat) <= 90 && Math.abs(d.lng) <= 180) finish({ lat: d.lat, lng: d.lng, address: typeof d.address === "string" ? d.address.trim().slice(0, 300) : "" });
     };
 
     addEventListener("message", heard); addEventListener("popstate", popped); addEventListener("resize", fit);
@@ -124,6 +125,42 @@ function run({ ticket, address, lat, lng, color, dark, label }) {
       slow = setTimeout(() => problem("The map is taking too long to open. Check your connection and try again."), 25_000);
     }).catch((e) => { if (!over) problem(e?.message || "The map isn't available right now. Please try again."); });
   });
+}
+
+/**
+ * A small map of a point the app saved, or of many (`points`), filling `el` (give it a size). Free, so it may load with the page; it loads when
+ * it's about to be seen. Returns a function that takes it away. onPick(id): a
+ * pin was clicked. onError: it couldn't be shown, so hide the space for it.
+ */
+export function showLocation(el, { ticket = "/api/location/view", lat, lng, points, color, label = "Map", onPick, onError } = {}) {
+  const at = points ? { points: points.map((p) => ({ id: p.id, lat: num(p.lat), lng: num(p.lng), color: p.color, label: p.label })), pick: !!onPick } : { lat: num(lat), lng: num(lng) };
+  let frame = null, origin = null, over = false, slow = 0, seen = null;
+  const remove = () => { over = true; clearTimeout(slow); seen?.disconnect(); removeEventListener("message", heard); frame?.remove(); frame = null; };
+  const failed = (message) => { if (over) return; remove(); onError?.(new Error(message)); };
+  const heard = (e) => {
+    if (!frame || e.source !== frame.contentWindow || e.origin !== origin || e.data?.type !== TYPE) return;
+    if (e.data.event === "ready") { clearTimeout(slow); frame.contentWindow.postMessage({ type: TYPE, event: "show", ...at, color }, origin); }
+    else if (e.data.event === "picked" && points?.some((p) => p.id === e.data.id)) onPick?.(e.data.id);
+  };
+  const load = async () => {
+    seen?.disconnect(); seen = null;
+    try {
+      const t = await getTicket(ticket, "GET");
+      if (over) return;
+      const url = new URL(t.url);
+      origin = url.origin;
+      addEventListener("message", heard);
+      frame = style(document.createElement("iframe"), { display: "block", width: "100%", height: "100%", border: "0", colorScheme: "normal" });
+      frame.title = label; frame.allow = "fullscreen"; frame.src = url.toString();
+      slow = setTimeout(() => failed("The map is taking too long to open."), 25_000);
+      el.append(frame);
+    } catch (e) { failed(e?.message || "The map isn't available right now."); }
+  };
+  if (typeof IntersectionObserver === "function") {
+    seen = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) load(); }, { rootMargin: "200px" });
+    seen.observe(el);
+  } else load();
+  return remove;
 }
 
 /**
