@@ -285,8 +285,8 @@ platform's part when the app runs on its own (see **MCP** below). See the platfo
 
 ## A place on a map (`@sleeksky/sky/location`)
 
-Ask a person for a location: a pop-up map (full screen on phones) where they search an address, place the pin and
-confirm. You get the point and the address, and store them; the platform keeps neither the address nor the point.
+Ask a person for a location: a pop-up map (full screen on phones) with the pin on the address, where they can
+search for another, move the pin and confirm. You get the point and the address, and store them; the platform keeps neither the address nor the point.
 
 ```json
 { "location": true }
@@ -329,7 +329,7 @@ showLocation(el, { points: jobs.map((j) => ({ id: j.id, lat: j.lat, lng: j.lng, 
 
 - `ticket`: your route when it isn't `/api/location`, or a function that returns `{ url }`. `dark` and `label` are optional.
 - `address` (0.29+) is what the search box held when they confirmed: the address you passed, or the one they chose or typed instead; `""` when empty. Put it in your address field, where they can still edit it.
-- Choosing a search result only moves the map; the person places the pin. Google limits how long its own coordinates may be kept, and a point a person placed is yours.
+- The pin starts on the address you pass, or the one they choose in the search (0.29.1+): they check it, drag it or click elsewhere if it's off, and confirm. A town or another wide area gets no pin until they place one. When the address has changed since the pin was saved, leave out `lat` and `lng`, so the pin starts on the new address.
 - Each opening is charged to the account as usage (**Maps**), plus any searching. With no balance left the ticket is refused (`402`), and the pop-up shows your route's `error`.
 - `skyHas(env, "location")`: hide the button when it's false.
 - An app with a Content-Security-Policy needs `frame-src https://maps.sleeksky.com`.

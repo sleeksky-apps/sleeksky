@@ -8,9 +8,10 @@
 //   app → view     show { lat, lng, color? } or { points: [{ id, lat, lng, color?, label? }], pick? }, to the small map (locationViewPage)
 //   view → app     ready | picked { id }: a pin was clicked, when the app asked for that
 //
-// Search only moves the map; the person places the pin. So the point an app saves is one a person chose, not a
-// coordinate Google returned (which may be kept for 30 days only). With it goes the address as it
-// stands in the search box: the one they came with, chose or typed. Nothing else leaves the page.
+// An address gets its pin at once, where Google says it is, since a person who knows only the address can't tell where to
+// click; they see it on the map, move it if it's off, and confirm it. A whole area (a town, a long street) gets no pin.
+// With the point goes the address as it stands in the search box: the one they came with, chose or typed. Nothing else
+// leaves the page.
 //
 // With no Google key (local development) it draws a practice map with made-up search results and the same behavior.
 
@@ -235,6 +236,8 @@ const valid = (lat, lng) => typeof lat === "number" && typeof lng === "number" &
 // About a meter: 5 decimals.
 const round = (n) => Math.round(n * 1e5) / 1e5;
 const PLACE = touch ? "Tap the map to place the pin" : "Click the map to place the pin";
+const CHECK = "Is this the right spot? Drag the pin if not";
+const STREET = "We found the street, not the exact address. Drag the pin to the right spot";
 
 // What Google charges for besides the map itself. Sent when a search ends in a place, and when the page goes away.
 const used = { searches: 0, places: 0 };
@@ -274,7 +277,7 @@ function makePin() {
     if (!grab) return;
     const r = $("map").getBoundingClientRect();
     const x = Math.min(r.width - 1, Math.max(1, e.clientX - r.left + grab.dx)), y = Math.min(r.height - 1, Math.max(1, e.clientY - r.top + grab.dy));
-    point = map.toLatLng(x, y); map.movePin(point);
+    point = map.toLatLng(x, y); map.movePin(point); tell("");
   });
   const drop = () => { grab = null; };
   pin.addEventListener("pointerup", drop); pin.addEventListener("pointercancel", drop);
@@ -345,6 +348,8 @@ function googleMap(el, start, dark) {
             if (n <= 12) used.searches++;
             return r.suggestions.filter((s) => s.placePrediction).map((s) => ({
               main: String(s.placePrediction.mainText || s.placePrediction.text), more: String(s.placePrediction.secondaryText || ""), full: String(s.placePrediction.text), p: s.placePrediction,
+              // Google answers a house number it doesn't know with the middle of the street.
+              street: (s.placePrediction.types || []).includes("route"),
             }));
           },
           async go(s) {
@@ -354,6 +359,9 @@ function googleMap(el, start, dark) {
             used.places++; report();
             if (spot.viewport) { m.fitBounds(spot.viewport, 0); if (m.getZoom() > 19) m.setZoom(19); }
             else if (spot.location) api.view(plain(spot.location), 18);
+            // Its middle is only the place itself when it's small: about 3 km, so an airport is, a town isn't.
+            const box = spot.viewport && spot.viewport.toJSON();
+            return spot.location && !(box && box.north - box.south > 0.03) ? plain(spot.location) : null;
           },
         };
         layer.setMap(m);
@@ -386,7 +394,7 @@ function practiceMap(el, start) {
       used.searches++;
       return ["Practice Town", "Example City", "Sample Village"].map((t, i) => ({ main: text, more: t, full: text + ", " + t, i: i + 1 }));
     },
-    async go(s) { used.places++; report(); api.view({ lat: 40 + s.i / 7, lng: -89 - s.i / 9 }, 17); },
+    async go(s) { used.places++; report(); const at = { lat: 40 + s.i / 7, lng: -89 - s.i / 9 }; api.view(at, 17); return at; },
   };
   const draw = () => { const o = off(); box.style.backgroundSize = "120px 120px"; box.style.backgroundPosition = -(o.x % 120) + "px " + -(o.y % 120) + "px"; api.movePin(); };
   let from = null;
@@ -439,11 +447,21 @@ async function look(text) {
     if (!found.length) tell("No matches. Try a street and town, or move the map."); else if (!point) tell("");
   } catch (e) { if (n === asked) { closeList(); tell("Search isn't working right now. Move the map to find the place."); } }
 }
+/** Shows a found place with the pin on it, for the person to check. */
+async function goTo(s) {
+  const n = asked;
+  try {
+    const at = await map.go(s);
+    // They searched again, or placed it themselves meanwhile.
+    if (n !== asked || point) return;
+    if (at) { place(at); tell(s.street ? STREET : CHECK); } else tell("That's a wide area. Search for the street address, or " + PLACE.toLowerCase());
+  } catch (e) { if (n === asked && !point) tell("Couldn't open that place. Move the map to find it."); }
+}
 async function choose(s) {
   asked++; clearTimeout(timer); closeList(); q.value = s.full; clear.hidden = false; q.blur();
   // The pin was for somewhere else.
   unplace();
-  try { await map.go(s); tell(PLACE); } catch (e) { tell("Couldn't open that place. Move the map to find it."); }
+  await goTo(s);
 }
 q.addEventListener("input", () => {
   clearTimeout(timer); asked++;
@@ -504,12 +522,14 @@ async function open(o) {
   here.hidden = !navigator.geolocation; sat.hidden = !map.satellite;
   if (had) { place(start, true); tell("Drag the pin, or " + (touch ? "tap" : "click") + " the map, to move it"); }
   else if (address) {
-    // Straight to the address they already gave: the best match, which they check by placing the pin.
+    // Straight to the address they already gave: the best match, with the pin on it.
+    const n = asked;
     try {
       const found = await map.search(address);
-      if (found[0]) { await map.go(found[0]); if (!point) tell(PLACE); }
+      if (n !== asked || point) return;
+      if (found[0]) await goTo(found[0]);
       else tell("We couldn't find that address. Search, or move the map.");
-    } catch (e) { tell("Search isn't working right now. Move the map to find the place."); }
+    } catch (e) { if (n === asked && !point) tell("Search isn't working right now. Move the map to find the place."); }
   } else tell("Search for an address, or " + PLACE.toLowerCase());
   if (!touch && !address && !had) q.focus();
 }
