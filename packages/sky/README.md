@@ -156,13 +156,16 @@ const s = await env.PAYMENTS.status(); // { connected, test_mode, charges_enable
 ## GitHub repositories (`github` binding, `POST /_sky/github`)
 
 (0.30.0+) Read the code of GitHub repositories the account shares. Ask for it in `sleeksky.json`:
-`"platform_bindings": [{ "type": "github", "binding": "GITHUB" }]`. An owner or admin connects GitHub once in the console
-(Account › Repositories) and chooses repositories on GitHub; there they also see and remove every repository in use.
+`"platform_bindings": [{ "type": "github", "binding": "GITHUB" }]`. GitHub is connected once for the
+account, from your app (`connectUrl`, 0.31.0+) or in the console (Account › Repositories), where owners and admins see who
+connected what and can remove any of it. Which repositories are shared is chosen on GitHub.
 Access is read-only and the app never gets a GitHub token.
 
 ```js
 import { tokenOf } from "@sleeksky/sky";
-const { connected, manage_url } = await env.GITHUB.status();       // not connected: send owners and admins to manage_url
+const { connected, connections } = await env.GITHUB.status();      // connections[].settings_url: choose what that GitHub account shares
+// Not connected: send an admin of your app to GitHub. They come back to return_to with ?github=connected, or what went wrong.
+const c = await env.GITHUB.connectUrl({ return_to: `${origin}/code` }, tokenOf(req)); // { url }
 const { repos, failed } = await env.GITHUB.repos({ query: "api" }); // for a picker
 // Someone adds one to a place in your app. Check that they may, then pass their token.
 const r = await env.GITHUB.link({ connection_id: repo.connection_id, repo_id: repo.id, context: { id: space.id, label: space.name } }, tokenOf(req));
@@ -174,6 +177,9 @@ const a = await env.GITHUB.archive(r.link.id, h.commit.sha);       // { body }: 
 - Every call but `status` and `repos` can answer `{ error: { code, message } }` instead of throwing. `not_linked`,
   `repo_not_shared` and `disconnected` mean the app has lost the repository; `suspended`, `rate_limited` and
   `github_error` mean try later.
+- `connectUrl` connects for the whole account, so check that the person is an admin of your app. `return_to` must be one of
+  the app's own https addresses. With `installed: true` the person only signs in to GitHub, for when SleekSky is installed
+  there already.
 - Keep `link.id` with your record. Repositories are known by number (`repo_id`), so a rename changes only `full_name`.
 - To follow changes, compare `head()`'s `sha` with the one you last read, and fetch the archive only when it differs.
 - `unlink(link_id, tokenOf(req))` takes it off the register; leave the token out when the app does it by itself (a space

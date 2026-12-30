@@ -76,7 +76,7 @@ export class Vectors extends WorkerEntrypoint {
  * "services": [{ "binding": "GITHUB", "service": "<this worker's name>", "entrypoint": "Github" }]
  */
 export class Github extends WorkerEntrypoint implements GithubBinding {
-  status: GithubBinding["status"]; repos: GithubBinding["repos"]; link: GithubBinding["link"];
+  status: GithubBinding["status"]; repos: GithubBinding["repos"]; link: GithubBinding["link"]; connectUrl: GithubBinding["connectUrl"];
   unlink: GithubBinding["unlink"]; head: GithubBinding["head"]; archive: GithubBinding["archive"];
 }
 

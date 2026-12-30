@@ -278,8 +278,9 @@ export type GithubErrorCode = "not_configured" | "disconnected" | "suspended" | 
 export type GithubRepo = { id: number; full_name: string; private: boolean; description: string | null; default_branch: string; archived: boolean };
 export type GithubLink = { id: string; repo_id: number; full_name: string; private: boolean; context_id: string; added_by: string; added_at: number };
 export type GithubStatus = {
-  connected: boolean; connections: { id: string; login: string; status: "connected" | "suspended" }[];
-  /** Where an owner or admin of the account connects GitHub and chooses what to share. */
+  connected: boolean; /** settings_url: that GitHub account's page for choosing which repositories are shared (its own admins can open it). */
+  connections: { id: string; login: string; status: "connected" | "suspended"; settings_url: string }[];
+  /** The console page where owners and admins of the account see and manage every connection. */
   manage_url: string;
 };
 
@@ -292,6 +293,13 @@ export interface GithubBinding {
   status(): Promise<GithubStatus>;
   /** What the account shares, for a picker. `failed`: connected GitHub accounts that couldn't be read just now. */
   repos(opts?: { query?: string }): Promise<{ repos: (GithubRepo & { connection_id: string })[]; failed: { login: string; code: GithubErrorCode; message: string }[] }>;
+  /**
+   * Where to send a person to connect a GitHub account: GitHub's install page, or with `installed` only its sign-in (when
+   * SleekSky is on GitHub already). They come back to `return_to`, one of the app's own addresses, with ?github= connected,
+   * requested, waiting, cancelled, expired, none, not_installer, forbidden or error (with &message=). `as`: the person's
+   * token; check first that they may (an admin of the app): the connection is the whole account's.
+   */
+  connectUrl(input: { return_to: string; installed?: boolean }, as: string): Promise<{ url: string } | GithubRefusal>;
   /** Registers a repository for one place in the app (a space, a project), once per place. `as`: the person's token (tokenOf(req)); check first that they may. */
   link(input: { connection_id: string; repo_id: number; context: { id: string; label: string } }, as: string): Promise<{ link: GithubLink } | GithubRefusal>;
   /** Takes it off the register; the app deletes its own copy (no event comes). Leave out `as` when the app does it by itself. */

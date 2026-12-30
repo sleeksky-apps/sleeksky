@@ -33,7 +33,7 @@ const save = (env, s) => setState(env, "github", s);
 
 async function statusOf(env, s) {
   await knowOrigin(env);
-  return { connected: s.connections.some((c) => c.status === "connected"), connections: s.connections, manage_url: consoleUrl(env, "repos") };
+  return { connected: s.connections.some((c) => c.status === "connected"), connections: s.connections.map((c) => ({ ...c, settings_url: consoleUrl(env, "repos") })), manage_url: consoleUrl(env, "repos") };
 }
 
 /** The binding's calls. person(token) → their email, or throws: checked by the caller (standalone.js), as the platform does. */
@@ -56,6 +56,14 @@ export function githubLocal(env, person) {
         repos: s.repos.filter((r) => on(r) && r.full_name.toLowerCase().includes(q)).sort((a, b) => a.full_name.localeCompare(b.full_name)),
         failed: s.connections.filter((c) => c.status === "suspended").map((c) => ({ login: c.login, code: "suspended", message: "SleekSky is suspended on this GitHub account." })),
       };
+    },
+    // No GitHub App here: repositories are shared in the local console instead.
+    async connectUrl(input, as) {
+      if (!/^https?:\/\//.test(String(input?.return_to ?? ""))) return refuse("bad_request", "return_to must be one of the app's own addresses.");
+      const p = await who(as);
+      if (p.error) return p;
+      await knowOrigin(env);
+      return { url: consoleUrl(env, "repos") };
     },
     async link(input, as) {
       const id = String(input?.context?.id ?? "").trim().slice(0, 100), label = String(input?.context?.label ?? "").replace(/\s+/g, " ").trim().slice(0, 100);

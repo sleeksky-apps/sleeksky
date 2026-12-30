@@ -152,3 +152,9 @@ test("not local: nothing is shared, whatever the database holds", async () => {
   await x.act("repo.share", { repo: "acme/web" });
   assert.equal((await new Github({}, { ...x.env, APP_URL: "https://wiki.example.com" }).status()).connected, false);
 });
+
+test("connectUrl: to the local console's Repositories tab, for a signed-in person", async () => {
+  const { env } = setup(), gh = new Github({}, env);
+  assert.equal((await gh.connectUrl({ return_to: "http://localhost:8787/code" }, "")).error.code, "user_invalid");
+  assert.equal((await gh.connectUrl({ return_to: "javascript:x" }, "")).error.code, "bad_request");
+});

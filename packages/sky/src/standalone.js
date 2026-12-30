@@ -96,6 +96,7 @@ export class Github extends WorkerEntrypoint {
   }
   status() { return this.#gh().status(); }
   repos(opts) { return this.#gh().repos(opts); }
+  connectUrl(input, as) { return this.#gh().connectUrl(input, as); }
   link(input, as) { return this.#gh().link(input, as); }
   unlink(id, as) { return this.#gh().unlink(id, as); }
   head(id) { return this.#gh().head(id); }
