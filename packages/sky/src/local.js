@@ -10,6 +10,7 @@
 // Only in local mode (off the platform, with DEV_SIGNIN=1 or SKY_LOCAL=1) and, for the page, on a local address.
 // State lives in a sky_local table of env.DB (in memory without one), so it outlasts reloads and restarts.
 
+import { githubAction } from "./github-local.js";
 import { isLocal } from "./tokens.js";
 
 export const LOCAL_PATH = "/_sky/local";
@@ -112,6 +113,7 @@ const DEFAULTS = {
   team: () => [],
   schedules: () => ({}),
   origin: () => null,
+  github: () => ({ connections: [], repos: [], links: [] }),
 };
 
 export async function getState(env, key) {
@@ -382,9 +384,9 @@ export async function localConsole(req, env, url, h) {
 
 async function consoleState(env, h, origin) {
   const st = store(env);
-  const [mail, sms, calls, log, numbers, optouts, domains, mailDomains, billing, team, runs] = await Promise.all([
+  const [mail, sms, calls, log, numbers, optouts, domains, mailDomains, billing, team, runs, github] = await Promise.all([
     st.list("mail"), st.list("sms"), st.list("call"), st.list("log", 100), getState(env, "numbers"), getState(env, "optouts"),
-    getState(env, "domains"), getState(env, "mailDomains"), getState(env, "billing"), getState(env, "team"), getState(env, "schedules"),
+    getState(env, "domains"), getState(env, "mailDomains"), getState(env, "billing"), getState(env, "team"), getState(env, "schedules"), getState(env, "github"),
   ]);
   const owners = String(env.OWNER_EMAILS || "").split(/[\s,]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
   return {
@@ -396,6 +398,7 @@ async function consoleState(env, h, origin) {
     convDomain: convDomain(env), mailFrom: env.MAIL_FROM || `noreply@${LOCAL_MAIL_DOMAIN}`, resend: !!(env.RESEND_API_KEY && env.MAIL_FROM),
     testPhone: TEST_PHONE, mail, sms, calls: calls.map((c) => ({ ...callView(env, { ...c, origin }), whisper: c.whisper ?? null, by: c.by ?? null })),
     log, numbers, optouts, domains, mailDomains, billing, owners, team,
+    github: { ...github, handler: !!h.github, token: !!env.GITHUB_TOKEN },
   };
 }
 
@@ -626,6 +629,14 @@ async function action(name, b, env, h, origin) {
       return result(r, `Ran ${s.path}.`);
     }
 
+    // ---- GitHub: what the account shares, and what the app hears of it (github-local.js)
+    case "repo.share": case "repo.unshare": case "repo.unlink": case "github.status": case "github.disconnect":
+      return githubAction(name, b, env, async (type, event) => {
+        if (!h.github) return null;
+        const r = result(await send(env, h, `GitHub: ${type}`, "/_sky/github", { type, event }));
+        return r.ok ? null : r.error;
+      });
+
     // ---- billing
     case "billing.update": {
       const cur = await getState(env, "billing");
@@ -648,13 +659,14 @@ async function action(name, b, env, h, origin) {
 
 // ---------------------------------------------------------------- the page
 
+// __name: wrangler's bundler wraps functions in this helper of its own, which client.toString() carries into the page.
 function consolePage(name) {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${esc(name)} · local console</title><style>${CSS}</style></head><body>
 <header><div><b>${esc(name)}</b> <span class="muted">local console</span></div><nav id="tabs"></nav></header>
 <main><section id="forms"></section><section id="lists"></section></main><div id="toast"></div>
-<script>const BASE=${JSON.stringify(LOCAL_PATH)};(${client.toString()})()</script></body></html>`, {
+<script>const __name=(f)=>f,BASE=${JSON.stringify(LOCAL_PATH)};(${client.toString()})()</script></body></html>`, {
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src * data:; media-src 'self'; frame-src 'self' data: about:" },
   });
 }
@@ -688,7 +700,7 @@ function client() {
   const h = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const when = (t) => { const d = new Date(typeof t === "number" ? t : Date.parse(t)); return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) + (Date.now() - d > 864e5 ? " " + d.toLocaleDateString() : ""); };
   const ok = (s) => s >= 200 && s < 300;
-  const TABS = [["email", "Email"], ["texts", "Texts"], ["calls", "Calls"], ["numbers", "Numbers"], ["domains", "Domains"], ["team", "Team"], ["schedules", "Schedules"], ["billing", "Billing"], ["log", "Log"]];
+  const TABS = [["email", "Email"], ["texts", "Texts"], ["calls", "Calls"], ["numbers", "Numbers"], ["domains", "Domains"], ["team", "Team"], ["repos", "Repositories"], ["schedules", "Schedules"], ["billing", "Billing"], ["log", "Log"]];
   let S = null, tab = TABS.some((t) => t[0] === location.hash.slice(1)) ? location.hash.slice(1) : "email", open = null, formsFor = null;
 
   function toast(msg, bad) { const t = $("#toast"); t.textContent = msg; t.className = bad ? "bad" : ""; t.style.display = "block"; clearTimeout(t._t); t._t = setTimeout(() => (t.style.display = "none"), bad ? 7000 : 3000); }
@@ -704,7 +716,7 @@ function client() {
 
   function render() {
     if (!S) return;
-    const counts = { email: S.mail.length, texts: S.sms.length, calls: S.calls.length, numbers: S.numbers.length, domains: S.domains.length + S.mailDomains.length, team: S.team.length + S.owners.length, schedules: S.schedules.length, log: S.log.length };
+    const counts = { email: S.mail.length, texts: S.sms.length, calls: S.calls.length, numbers: S.numbers.length, domains: S.domains.length + S.mailDomains.length, team: S.team.length + S.owners.length, repos: S.github.repos.length, schedules: S.schedules.length, log: S.log.length };
     $("#tabs").innerHTML = TABS.map(([id, n]) => `<a href="#${id}" class="${id === tab ? "on" : ""}">${n}${counts[id] ? `<span class="n">${counts[id]}</span>` : ""}</a>`).join("");
     if (formsFor !== tab) { formsFor = tab; $("#forms").innerHTML = (FORMS[tab] || (() => ""))(); wire(); }
     $("#lists").innerHTML = (LISTS[tab] || (() => ""))();
@@ -742,6 +754,8 @@ function client() {
 <label style="flex:0 0 130px">Account role<select id="t-role"><option>member</option><option>admin</option><option>owner</option></select></label>
 ${S.roles.length ? `<label style="flex:0 0 160px">Starts as<select id="t-initial"><option value="">(app decides)</option>${S.roles.map((r) => `<option value="${h(r.id)}">${h(r.name)}</option>`).join("")}</select></label>` : ""}
 <button class="primary" id="t-add">Add</button></div><p class="hint">${S.users ? "The app is told over POST /_sky/users, signed, as on the platform." : "The app has no users handler (withSky's users option), so it isn't told."} Signing in with an email here gives that person their team place.</p></div>`,
+    repos: () => `<div class="card"><h3>Share a GitHub repository</h3><div class="row"><label>Repository<input id="g-repo" placeholder="owner/name"></label><button class="primary" id="g-add">Share</button></div>
+<p class="hint">What the account shares with SleekSky on the platform, read from GitHub ${S.github.token ? "with GITHUB_TOKEN" : "without a token: public repositories only, 60 requests an hour. Set GITHUB_TOKEN in .dev.vars for more"}. Each owner counts as one connected GitHub account. ${S.github.handler ? "The app hears of changes over POST /_sky/github, signed, as on the platform." : "The app has no github handler (withSky's github option), so it isn't told of changes."}</p></div>`,
     billing: () => { const b = S.billing; return `<div class="card"><h3>Usage balance</h3><div class="row"><label>Balance ($)<input id="b-balance" type="number" step="0.01" value="${b.balance}"></label>
 <label>Top up by ($)<input id="b-amount" type="number" value="${b.amount}"></label><label>When below ($)<input id="b-below" type="number" value="${b.below}"></label></div>
 <div class="row" style="margin-top:8px"><label><input type="checkbox" id="b-card" ${b.hasCard ? "checked" : ""}>Has a card</label><label><input type="checkbox" id="b-auto" ${b.auto ? "checked" : ""}>Automatic top-ups on</label>
@@ -763,6 +777,7 @@ ${S.roles.length ? `<label style="flex:0 0 160px">Starts as<select id="t-initial
     on("n-add", async () => { const j = await act("number.add", { number: val("n-number") }); if (j.ok !== false) { $("#n-number").value = ""; formsFor = null; render(); } });
     on("d-add", async () => { const j = await act("domain.add", { hostname: val("d-host"), mail: val("d-kind") === "mail" }); if (j.ok !== false) $("#d-host").value = ""; });
     on("t-add", async () => { const j = await act("team.upsert", { email: val("t-email"), name: val("t-name"), account_role: val("t-role"), initial_role: val("t-initial") || null }); if (j.ok !== false) { $("#t-email").value = ""; $("#t-name").value = ""; } });
+    on("g-add", async () => { const j = await act("repo.share", { repo: val("g-repo") }); if (j.ok !== false && !j.error) $("#g-repo").value = ""; });
     on("b-save", () => act("billing.update", { balance: val("b-balance"), amount: val("b-amount"), below: val("b-below"), hasCard: val("b-card"), auto: val("b-auto"), declines: val("b-declines"), ownKey: val("b-own") }));
   }
 
@@ -802,6 +817,10 @@ ${S.team.map((t) => `<tr><td>${h(t.name ? t.name + " · " : "")}${h(t.email)}${t
 <td><label><input type="checkbox" ${t.access ? "checked" : ""} onchange="__act('team.upsert',{email:'${t.email}',account_role:'${t.account_role}',access:this.checked,initial_role:${JSON.stringify(t.initial_role)}})">this app</label></td>
 <td><button class="link" onclick="__act('team.leave',{email:'${t.email}'})">leaves the team</button><button class="link" onclick="__act('team.remove',{email:'${t.email}'})">block</button></td></tr>`).join("")}</table>
 ${!S.owners.length && !S.team.length ? `<p class="muted">No one yet. OWNER_EMAILS are owners; add others above.</p>` : ""}</div>`,
+    repos: () => { const g = S.github; return `<div class="card"><h3>Connected GitHub accounts</h3>${!g.connections.length ? `<p class="muted">None. Share a repository above to connect its owner.</p>` : g.connections.map((c) => `
+<div class="row" style="margin-bottom:6px"><b style="flex:1">${h(c.login)}</b><select style="width:auto" aria-label="Status of ${h(c.login)}" onchange="__act('github.status',{id:'${c.id}',status:this.value})">${opts(["connected", "suspended"], c.status)}</select><button class="link" onclick="__act('github.disconnect',{id:'${c.id}'})">disconnect</button></div>
+<table style="margin-bottom:12px">${g.repos.filter((r) => r.connection_id === c.id).map((r) => `<tr><td>${h(r.full_name)}${r.private ? ` <span class="tag">private</span>` : ""}</td><td class="muted">${h(r.default_branch)}</td><td><button class="link" onclick="__act('repo.unshare',{id:${r.id}})">stop sharing</button></td></tr>`).join("") || `<tr><td class="muted">Shares no repositories.</td></tr>`}</table>`).join("")}</div>
+<div class="card"><h3>In use by the app</h3>${!g.links.length ? `<p class="muted">None. The app adds them with env.GITHUB.link().</p>` : `<table><tr><th>Repository</th><th>Used in</th><th>Added by</th><th>Last read</th><th></th></tr>${g.links.map((l) => `<tr><td>${h(l.full_name)}</td><td>${h(l.context)}</td><td>${h(l.added_by)}</td><td class="muted">${l.last_read_at ? when(l.last_read_at) : "not yet"}</td><td><button class="link" onclick="__act('repo.unlink',{id:'${l.id}'})">remove</button></td></tr>`).join("")}</table>`}</div>`; },
     schedules: () => `<div class="card"><h3>Schedules</h3>${!S.schedules.length ? `<p class="muted">None. Pass <code>schedules: manifest.schedules</code> to withSky.</p>` : `<table><tr><th>Path</th><th>Every</th><th>Last run here</th><th></th></tr>${S.schedules.map((s) => `<tr><td><code>${h(s.path)}</code></td><td>${h(s.every)}</td>
 <td>${s.last ? `<span class="tag ${ok(s.last.status) ? "ok" : "bad"}">${s.last.status}</span> ${when(s.last.at)} · ${s.last.ms} ms` : `<span class="muted">never</span>`}</td><td><button onclick="__act('schedule.run',{path:'${h(s.path)}'})">Run now</button></td></tr>`).join("")}</table>`}
 <p class="hint">The cron trigger in wrangler.jsonc runs them on time too (wrangler dev: curl "http://localhost:${h(S.port || 8787)}/__scheduled?cron=*/15+*+*+*+*" with --test-scheduled).</p></div>`,

@@ -70,6 +70,16 @@ export class Vectors extends WorkerEntrypoint {
   clear(): Promise<{ done: boolean; count: number }>;
 }
 
+/**
+ * The platform's `github` binding in local development; repositories are shared in the local console's Repositories
+ * tab and read from GitHub (GITHUB_TOKEN in .dev.vars for private ones). Bind it in wrangler.jsonc:
+ * "services": [{ "binding": "GITHUB", "service": "<this worker's name>", "entrypoint": "Github" }]
+ */
+export class Github extends WorkerEntrypoint implements GithubBinding {
+  status: GithubBinding["status"]; repos: GithubBinding["repos"]; link: GithubBinding["link"];
+  unlink: GithubBinding["unlink"]; head: GithubBinding["head"]; archive: GithubBinding["archive"];
+}
+
 export interface Schedule { every: string; path: string }
 /** A sleeksky.json secret; `random` ones are made from SKY_SECRET when env doesn't set them. */
 export interface Secret { name: string; kind: string }
@@ -107,9 +117,9 @@ export interface PhoneSpec { sms?: boolean; voice?: boolean; endpoint?: string; 
  * Wrap the app's default export. Locally (DEV_SIGNIN=1 or SKY_LOCAL=1) it also serves the local console at
  * /_sky/local: pass email and phone (sleeksky.json's) so it can send the app mail, texts and call events.
  */
-export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string; mcp?: McpSpec; r2?: { binding: string; scope?: string; access?: string }[]; package?: string; users?: SkyUsersHandler; roles?: Roles; email?: EmailSpec | null; phone?: PhoneSpec | null; payments?: import("./index").PaymentsHandler }): ExportedHandler<any>;
+export function withSky<T extends Handler>(app: T, options?: { schedules?: Schedule[]; secrets?: Secret[]; name?: string; mcp?: McpSpec; r2?: { binding: string; scope?: string; access?: string }[]; package?: string; users?: SkyUsersHandler; roles?: Roles; email?: EmailSpec | null; phone?: PhoneSpec | null; payments?: import("./index").PaymentsHandler; github?: import("./index").GithubHandler }): ExportedHandler<any>;
 export { applyTeam, mayChangeRole, rolesAnswer, startingRole, teamValue } from "./index";
-import type { Team, Roles } from "./index";
+import type { GithubBinding, Team, Roles } from "./index";
 export { signSkyCall, verifySkyCall, SIGNATURE_HEADER } from "./index";
 /** The key platform calls are signed with: env.SKY_CALL_KEY, or off the platform one derived from SKY_SECRET. */
 export function skyCallKey(env: any, local?: boolean): Promise<string | null>;

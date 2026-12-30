@@ -14,10 +14,13 @@
 // - Sky: a WorkerEntrypoint answering the SKY calls (https://sky/... and the platform services' URLs) with the app's
 //   own keys. createSky({ keys, mail, name }) makes one with options.
 // - Vectors: a WorkerEntrypoint standing in for the platform's vector storage (resources.vectorize), over env.DB.
+// - Github: a WorkerEntrypoint standing in for the platform's `github` binding (github-local.js).
 // - withSky: wraps the app's default export. Off the platform it serves the sign-in page apps send people to
 //   (CONSOLE_URL/auth), refuses outside requests to /_sky/*, and runs sleeksky.json schedules from a cron. On the
 //   platform (APP_ID set) it changes nothing.
 
+import { GITHUB_PATH, serveGithub } from "./github.js";
+import { githubLocal } from "./github-local.js";
 import { PAYMENTS_PATH, paymentsStandin, servePayments } from "./payments.js";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { scopeSql } from "./scope-sql.js";
@@ -78,6 +81,27 @@ async function callerOf(env, req) {
   if (c.aud !== appIdOf(env)) throw new HttpError("That token is for another app.", 401, "user_invalid", { signin: true });
   return c;
 }
+/**
+ * The platform's `github` binding, for local development: bind GITHUB to this Worker's own "Github" entrypoint. It's an
+ * entrypoint, not something withSky adds to env, so Durable Objects and workflows have it too. The account's side is
+ * the local console's Repositories tab (github-local.js).
+ */
+export class Github extends WorkerEntrypoint {
+  #gh() {
+    return githubLocal(this.env, async (as) => {
+      const c = await callerOf(this.env, new Request("https://sky/", { headers: as ? { [TOKEN_HEADER]: String(as) } : {} }));
+      if (!c) throw new HttpError("Say who is asking: pass the person's token.", 401);
+      return c.email;
+    });
+  }
+  status() { return this.#gh().status(); }
+  repos(opts) { return this.#gh().repos(opts); }
+  link(input, as) { return this.#gh().link(input, as); }
+  unlink(id, as) { return this.#gh().unlink(id, as); }
+  head(id) { return this.#gh().head(id); }
+  archive(id, sha) { return this.#gh().archive(id, sha); }
+}
+
 // Reports sent here (reportProblem), newest first, kept in memory until the Worker restarts (myReports reads them).
 const localReports = [];
 // Preferences (prefs), in memory until the Worker restarts: by app, person, scope and namespace. On its own the app has
@@ -776,10 +800,12 @@ const everyMinutes = (every) => {
  * - With `payments` ({ onEvent(env, { type, event, livemode }) }), it serves POST /_sky/payments (signed): Stripe events
  *   for the app's own objects (type stripe_event) and changes to its Stripe connection (connection_changed). Off the
  *   platform, env.PAYMENTS is a stand-in on STRIPE_TEST_SECRET_KEY (payments.js paymentsStandin) when it isn't bound.
- * Options: { schedules, secrets, name, mcp, users, roles, email, phone, payments } (name: shown on the sign-in page; default APP_NAME).
+ * - With `github` ({ onEvent(env, { type, event }) }), it serves POST /_sky/github (signed): a repository taken away
+ *   (unlinked) and changes to the account's GitHub connections (connection_changed).
+ * Options: { schedules, secrets, name, mcp, users, roles, email, phone, payments, github } (name: shown on the sign-in page; default APP_NAME).
  * On the platform (APP_ID set) the app's handlers are called unchanged.
  */
-export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [], package: pkg, users, roles, email, phone, payments } = {}) {
+export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [], package: pkg, users, roles, email, phone, payments, github } = {}) {
   // Shared folders (resources.r2 with a scope) on local buckets, with the platform's rules (shared-local.js).
   const local = (env) => wrapShared(env, r2, pkg || "local");
   // The env the app gets off the platform: random secrets, SKY_CALL_KEY and CONSOLE_URL filled in.
@@ -799,7 +825,7 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [],
       }
     };
     return {
-      name: name || env.APP_NAME || "this app", email, phone, schedules, roles, users,
+      name: name || env.APP_NAME || "this app", email, phone, schedules, roles, users, github,
       deliver: (path, body, method = "POST") => timed(async () => {
         const key = await skyCallKey(env, true);
         const headers = { "content-type": "application/json" };
@@ -808,6 +834,7 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [],
         if (path === USERS_PATH) return serveUsers(r, env, users, key);
         if (path === ROLES_PATH) return serveRoles(r, roles, key);
         if (path === PAYMENTS_PATH) return servePayments(r, withPayments(env), payments, key, ctx);
+        if (path === GITHUB_PATH) return serveGithub(r, local(await prepared(env, url)), github, key, ctx);
         return app.fetch(r, local(await prepared(env, url)), ctx);
       }),
       run: (path) => timed(async () => app.fetch(new Request(url.origin + path, { method: "POST" }), local(await prepared(env, url)), ctx)),
@@ -822,6 +849,8 @@ export function withSky(app, { schedules = [], secrets = [], name, mcp, r2 = [],
       if (url.pathname === ROLES_PATH) return serveRoles(req, roles, await skyCallKey(env, isLocal(url)));
       // Stripe events and connection changes for the payments binding (payments.js): signed, and only with a handler.
       if (url.pathname === PAYMENTS_PATH) return servePayments(req, env.APP_ID ? env : withPayments(env), payments, await skyCallKey(env, isLocal(url)), ctx);
+      // Repositories taken away and connection changes for the github binding (github.js): the same.
+      if (url.pathname === GITHUB_PATH) return serveGithub(req, env.APP_ID ? env : local(await prepared(env, url)), github, await skyCallKey(env, isLocal(url)), ctx);
       if (env.APP_ID) return withRenewal(req, await app.fetch(req, env, ctx));
       // Locally, links and the console's address follow the port the app is served on.
       if (isLocal(url)) await seeOrigin(env, url.origin);

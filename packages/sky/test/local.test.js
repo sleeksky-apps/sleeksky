@@ -238,3 +238,11 @@ test("local origin: links and console addresses follow the port the app is serve
   assert.equal((await call(env, "/api/app/domains")).body.manageUrl, "http://localhost:5191/_sky/local#domains");
   await w.fetch(new Request("http://localhost:8787/"), env, {});
 });
+
+test("the page's script runs on its own when the bundler has wrapped its functions in __name()", async () => {
+  const w = withSky({ fetch: () => new Response("app") });
+  const html = await (await w.fetch(new Request("http://localhost:8787/_sky/local"), baseEnv(), {})).text();
+  const script = /<script>(.*)<\/script>/s.exec(html)[1].replace("function client() {", "function client() { __name(() => {}, 'x');");
+  const { runInNewContext } = await import("node:vm");
+  runInNewContext(script, { location: { hash: "#repos" }, window: { addEventListener() {} }, document: {}, fetch: async () => { throw new Error("offline"); }, setInterval() {} });
+});

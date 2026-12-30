@@ -153,6 +153,41 @@ const s = await env.PAYMENTS.status(); // { connected, test_mode, charges_enable
 - Off the platform: put `STRIPE_TEST_SECRET_KEY` (and `STRIPE_TEST_PUBLISHABLE_KEY`) in `.dev.vars` and `env.PAYMENTS`
   is a stand-in on your own Stripe test account (no allowlist; Stripe's own events don't reach the app).
 
+## GitHub repositories (`github` binding, `POST /_sky/github`)
+
+(0.30.0+) Read the code of GitHub repositories the account shares. Ask for it in `sleeksky.json`:
+`"platform_bindings": [{ "type": "github", "binding": "GITHUB" }]`. An owner or admin connects GitHub once in the console
+(Account › Repositories) and chooses repositories on GitHub; there they also see and remove every repository in use.
+Access is read-only and the app never gets a GitHub token.
+
+```js
+import { tokenOf } from "@sleeksky/sky";
+const { connected, manage_url } = await env.GITHUB.status();       // not connected: send owners and admins to manage_url
+const { repos, failed } = await env.GITHUB.repos({ query: "api" }); // for a picker
+// Someone adds one to a place in your app. Check that they may, then pass their token.
+const r = await env.GITHUB.link({ connection_id: repo.connection_id, repo_id: repo.id, context: { id: space.id, label: space.name } }, tokenOf(req));
+if (r.error) throw new Error(r.error.message);
+const h = await env.GITHUB.head(r.link.id);                        // { repo, commit: { sha, date } | null }
+const a = await env.GITHUB.archive(r.link.id, h.commit.sha);       // { body }: a .tar.gz stream, files under one top folder
+```
+
+- Every call but `status` and `repos` can answer `{ error: { code, message } }` instead of throwing. `not_linked`,
+  `repo_not_shared` and `disconnected` mean the app has lost the repository; `suspended`, `rate_limited` and
+  `github_error` mean try later.
+- Keep `link.id` with your record. Repositories are known by number (`repo_id`), so a rename changes only `full_name`.
+- To follow changes, compare `head()`'s `sha` with the one you last read, and fetch the archive only when it differs.
+- `unlink(link_id, tokenOf(req))` takes it off the register; leave the token out when the app does it by itself (a space
+  was deleted). Delete your copy yourself: no event comes for your own `unlink`.
+- Events: `withSky(app, { github: { onEvent(env, { type, event }) } })`. `unlinked` (`link_id`, `context_id`, `reason`:
+  `removed`, `not_shared`, `disconnected`, `moved`) means **delete the copied code**; `connection_changed` carries the new
+  `status()`. Retried for up to 3 days until it returns, so make it safe to run twice.
+- Who may see the code is up to the app: people who can't open the repository on GitHub can read what the app shows.
+- Off the platform: `export { Sky, Github } from "@sleeksky/sky/standalone"` and, in `wrangler.jsonc`, add
+  `{ "binding": "GITHUB", "service": "<this worker's name>", "entrypoint": "Github" }` to `services`. Durable Objects and
+  workflows get it too. Share repositories in the local console's **Repositories** tab; they're read from GitHub, public
+  ones without a token (60 requests an hour), private ones with a read-only `GITHUB_TOKEN` in `.dev.vars`. Local
+  development only: deployed on its own, nothing is connected.
+
 ## Large files (multipart uploads)
 
 (0.26.0+) A file too big for one request goes up in parts, with R2's own API on every R2 binding. An upload can span requests:
@@ -464,7 +499,7 @@ the top of the page. The 0.24 helpers (`ready()`, `share()`, `onBack()`, …) st
 | `GET https://sky/api/app/domains`, `…/mail-domains` | Locally: the local console's domains and their states (`pending`, `certificate`, `active`, `problem`, `moved`), `address` the app's own host; mail domains with `address` = `support@inbox.localhost`. Changes: `410`, as on the platform. Deployed on its own: `501`, set up domains in your own Cloudflare account |
 | `GET https://sky/api/app/team` | `OWNER_EMAILS` as owners, plus (locally) the people added in the local console |
 
-## The local console: mail, texts, calls, domains, team, schedules and billing
+## The local console: mail, texts, calls, domains, team, repositories, schedules and billing
 
 Running locally (`DEV_SIGNIN=1`, or `SKY_LOCAL=1`, on a local address, with `APP_URL` unset or local), `withSky` serves a console at
 **`/_sky/local`** on the app's own address (`http://localhost:8787/_sky/local` with `wrangler dev`, or whatever port Vite
@@ -480,6 +515,7 @@ and schedule requests. Mail may go to `dev@localhost` (the development sign-in) 
 | Numbers | The app's numbers: add, remove, texting approval (`approved`, `pending`, `rejected`, `needs_details`), can text, can call, voicemail, forwarding |
 | Domains | Web and mail domains and their states. Browsers send any `*.localhost` name to your computer, so `studio52.localhost` opens the app with that hostname, as a custom domain does on the platform |
 | Team | `OWNER_EMAILS` and the people you add, with account role, access and starting role: each change is a signed `POST /_sky/users` (upsert, `team_left`, `remove`), `GET /api/app/team` lists them, and signing in with their email gives them that place on the team |
+| Repositories | What the account shares with the `github` binding: share a GitHub repository, stop sharing, suspend or disconnect its owner, and remove one the app uses. Each change is a signed `POST /_sky/github` |
 | Schedules | The manifest's schedules, with **Run now** |
 | Billing | The usage balance, card, automatic top-ups and a declining card. At $0, AI and SEO calls, texts and calls get `402`, as on the platform |
 | Log | Every call the console made into the app, what it sent and what the app answered |

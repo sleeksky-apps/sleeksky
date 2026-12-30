@@ -268,3 +268,42 @@ export type PaymentsEvent =
   | { type: "connection_changed"; event: PaymentsStatus; livemode: boolean };
 /** withSky's payments option. Retried for up to 3 days until it returns (or throws); be idempotent on event.id. */
 export type PaymentsHandler = { onEvent(env: any, e: PaymentsEvent, ctx?: ExecutionContext): Promise<void | { ok: false; error: string }> | void };
+
+// ---------------------------------------------------------------- GitHub repositories (platform binding)
+
+/** A refusal. not_linked, repo_not_shared, disconnected: the app has lost it for good; suspended, rate_limited, github_error: try later. */
+export type GithubRefusal = { error: { code: GithubErrorCode; message: string } };
+export type GithubErrorCode = "not_configured" | "disconnected" | "suspended" | "repo_not_shared" | "not_linked" | "not_found" | "rate_limited" | "github_error" | "user_invalid" | "bad_request";
+/** `id` stays the same when the repository is renamed; full_name doesn't. */
+export type GithubRepo = { id: number; full_name: string; private: boolean; description: string | null; default_branch: string; archived: boolean };
+export type GithubLink = { id: string; repo_id: number; full_name: string; private: boolean; context_id: string; added_by: string; added_at: number };
+export type GithubStatus = {
+  connected: boolean; connections: { id: string; login: string; status: "connected" | "suspended" }[];
+  /** Where an owner or admin of the account connects GitHub and chooses what to share. */
+  manage_url: string;
+};
+
+/**
+ * sleeksky.json `platform_bindings: [{ type: "github", binding: "GITHUB" }]`: the GitHub repositories the account shares
+ * (console: Account › Repositories), read-only. Code is read only through a link the app made. The app never gets a
+ * GitHub token.
+ */
+export interface GithubBinding {
+  status(): Promise<GithubStatus>;
+  /** What the account shares, for a picker. `failed`: connected GitHub accounts that couldn't be read just now. */
+  repos(opts?: { query?: string }): Promise<{ repos: (GithubRepo & { connection_id: string })[]; failed: { login: string; code: GithubErrorCode; message: string }[] }>;
+  /** Registers a repository for one place in the app (a space, a project), once per place. `as`: the person's token (tokenOf(req)); check first that they may. */
+  link(input: { connection_id: string; repo_id: number; context: { id: string; label: string } }, as: string): Promise<{ link: GithubLink } | GithubRefusal>;
+  /** Takes it off the register; the app deletes its own copy (no event comes). Leave out `as` when the app does it by itself. */
+  unlink(link_id: string, as?: string): Promise<{ ok: true } | GithubRefusal>;
+  /** The repository now and the latest commit on its default branch (null while it's empty). */
+  head(link_id: string): Promise<{ repo: GithubRepo; commit: { sha: string; date: string | null } | null } | GithubRefusal>;
+  /** The code at a full commit id: a .tar.gz stream whose files sit under one top folder. */
+  archive(link_id: string, sha: string): Promise<{ body: ReadableStream<Uint8Array> } | GithubRefusal>;
+}
+/** POST /_sky/github. unlinked: delete the app's copy of the code. connection_changed carries the new status(). */
+export type GithubEvent =
+  | { type: "unlinked"; event: { link_id: string; repo_id: number; full_name: string; context_id: string; reason: "removed" | "not_shared" | "disconnected" | "moved" } }
+  | { type: "connection_changed"; event: GithubStatus };
+/** withSky's github option. Retried for up to 3 days until it returns, so it must be safe to run twice. */
+export type GithubHandler = { onEvent(env: any, e: GithubEvent, ctx?: ExecutionContext): Promise<void | { ok: false; error: string }> | void };
