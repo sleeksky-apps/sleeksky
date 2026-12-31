@@ -4,7 +4,8 @@ export interface SkyEnv {
 }
 
 export interface SkyInfo {
-  app: { id: string; name: string; subdomain: string | null; product: string | null; account: string | null };
+  /** account_name: the account this app belongs to, to show whose it is (missing on an older platform). */
+  app: { id: string; name: string; subdomain: string | null; product: string | null; account: string | null; account_name?: string | null };
   /** Services the app can use right now, e.g. "ai", "dataforseo". */
   services: string[];
   allowance: { total: number; spent: number; left: number } | null;

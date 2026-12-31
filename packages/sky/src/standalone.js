@@ -33,7 +33,7 @@ import { meterResponse, usageLocal } from "./usage-local.js";
 import { LOCATION_PATH, locationReady, locationTicketLocal, serveLocation } from "./location-local.js";
 import { SIGNATURE_HEADER, callSkyUsers, serveRoles, serveUsers, signSkyCall, skyCallKey } from "./sky-call.js";
 import {
-  ALLOWANCE_USED, LOCAL_MAIL_DOMAIN, LOCAL_PATH, LocalError, appOrigin, consoleUrl, convDomain, knowOrigin, localAllowance, localApi, localConsole,
+  ALLOWANCE_USED, accountName, LOCAL_MAIL_DOMAIN, LOCAL_PATH, LocalError, appOrigin, consoleUrl, convDomain, knowOrigin, localAllowance, localApi, localConsole,
   localMode, mailable, outOfCredit, recordMail, seeOrigin, teamOf,
 } from "./local.js";
 export { signSkyCall, verifySkyCall, skyCallKey, callSkyUsers, SIGNATURE_HEADER } from "./sky-call.js";
@@ -325,7 +325,7 @@ async function handle(req, env, options) {
     if (keys.dataforseo) services.push("dataforseo");
     if (locationReady(env, keys.maps)) services.push("location");
     return json({
-      app: { id: env.SKY_APP_ID || "local", name: options.name || env.APP_NAME || "My app", subdomain: null, product: null, account: null },
+      app: { id: env.SKY_APP_ID || "local", name: options.name || env.APP_NAME || "My app", subdomain: null, product: null, account: null, account_name: await accountName(env) },
       // A short ttl: answering is local and cheap, and a key saved in the app's settings should show up soon.
       services, allowance: localMode(env) ? await localAllowance(env) : null, storage: "ok", managed: [], ttl: 30,
       users: userSettings(options.users), user_token_key: (await signingKey(userSecret(env))).publicKey,
@@ -535,7 +535,7 @@ async function handle(req, env, options) {
     const others = (Array.isArray(list) ? list : []).filter((a) => a && a.id && a.url && String(a.id) !== self);
     const one = (a, current) => ({ id: String(a.id), name: a.name || String(a.id), product: a.product ?? null, productKey: a.productKey ?? null,
       color: a.color ?? null, url: String(a.url), productIcon: a.productIcon ?? null, productIconUrl: a.productIconUrl ?? null, current });
-    return json({ account: { id: "local", name: "Local" },
+    return json({ account: { id: "local", name: (await accountName(env)) ?? "Local" },
       apps: [one({ id: self, name: options.name || env.APP_NAME || "My app", url: "/" }, true), ...others.map((a) => one(a, false))] });
   }
   if (path.startsWith("/api/app/agent/")) return agentApi(req, env, options, path, caller);

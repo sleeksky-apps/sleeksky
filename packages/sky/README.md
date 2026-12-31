@@ -486,7 +486,7 @@ the top of the page. The 0.24 helpers (`ready()`, `share()`, `onBack()`, …) st
 
 | SKY call | Running on its own |
 |---|---|
-| `GET https://sky/api/app/init` | `app` from `APP_NAME` (id `local`, or `SKY_APP_ID`); `services` = those with keys; `allowance: null` (locally, from the local console's balance); `storage: "ok"`; `managed: []`; `mail` = `MAIL_FROM` and `*@MAIL_CONVERSATION_DOMAIN` (or `null`; locally `noreply@inbox.localhost` and `*@inbox.localhost` when unset); locally `console.team` is the local console's Team tab; `ttl: 30`, so a newly saved key shows up soon (`forgetSkyInfo()` for at once) |
+| `GET https://sky/api/app/init` | `app` from `APP_NAME` (id `local`, or `SKY_APP_ID`), with `account_name` from `SKY_ACCOUNT_NAME` or `null` (locally, the name saved in the local console's Team tab comes first, and with neither it's "Local account"); `services` = those with keys; `allowance: null` (locally, from the local console's balance); `storage: "ok"`; `managed: []`; `mail` = `MAIL_FROM` and `*@MAIL_CONVERSATION_DOMAIN` (or `null`; locally `noreply@inbox.localhost` and `*@inbox.localhost` when unset); locally `console.team` is the local console's Team tab; `ttl: 30`, so a newly saved key shows up soon (`forgetSkyInfo()` for at once) |
 | `GET https://sky/api/app/usage` | From the stand-in's own meter: every OpenRouter and DataForSEO call it passes on is recorded in a `sky_usage` table of `env.DB` (with the person, when the app called as someone), at the providers' own prices |
 | `GET https://sky/api/app/billing`, `POST …/billing/auto-topup` | Locally: the local console's balance, card and top-up settings, with the platform's answers (`401`/`403` unless an owner calls as themselves, `409 no_card`, `402 card_declined`, `result: "charged"` or `"enough"`). Deployed on its own: not offered (`404`) |
 | `https://sky/api/app/phone/…` | Locally: the local console's numbers (one to start, `+15555550100`, texting approved), with the platform's checks: `sms` (`201 {id, status, segments, priceCents: 0}`; `409` for a number not approved or a person who replied STOP, `402` without a card or balance), `call` (click-to-call, `ringing` until the console says how it ended; not `browser`), `calls/<id>`, `calls/<id>/record` and `calls/<id>/recording` (a WAV). Buying and releasing: `410`, as on the platform. Deployed on its own: `404` |
@@ -520,7 +520,7 @@ and schedule requests. Mail may go to `dev@localhost` (the development sign-in) 
 | Calls | Click-to-calls the app placed, ringing until you say how they ended (`call.completed`; with recording consent, then `call.recording`); calls to the app's number: answered, missed, or a voicemail (`voicemail`, with a playable recording) |
 | Numbers | The app's numbers: add, remove, texting approval (`approved`, `pending`, `rejected`, `needs_details`), can text, can call, voicemail, forwarding |
 | Domains | Web and mail domains and their states. Browsers send any `*.localhost` name to your computer, so `studio52.localhost` opens the app with that hostname, as a custom domain does on the platform |
-| Team | `OWNER_EMAILS` and the people you add, with account role, access and starting role: each change is a signed `POST /_sky/users` (upsert, `team_left`, `remove`), `GET /api/app/team` lists them, and signing in with their email gives them that place on the team |
+| Team | The **account's name** (what apps show as whose they are), then `OWNER_EMAILS` and the people you add, with account role, access and starting role: each change is a signed `POST /_sky/users` (upsert, `team_left`, `remove`), `GET /api/app/team` lists them, and signing in with their email gives them that place on the team |
 | Repositories | What the account shares with the `github` binding: share a GitHub repository, stop sharing, suspend or disconnect its owner, and remove one the app uses. Each change is a signed `POST /_sky/github` |
 | Schedules | The manifest's schedules, with **Run now** |
 | Billing | The usage balance, card, automatic top-ups and a declining card. At $0, AI and SEO calls, texts and calls get `402`, as on the platform |
@@ -590,6 +590,7 @@ where the model would just be copying data (hundreds of records, a fixed daily f
 | `GOOGLE_MAPS_KEY` | The location picker. Without it, a practice map. Or pass `keys.maps` to `createSky`. |
 | `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN`, `SKY_DATASETS` | Reading Analytics Engine; `SKY_DATASETS` maps binding to dataset (`{"PAGEVIEWS":"my_pageviews"}`). |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Your own OAuth clients for connections (on the platform, the platform's are used). Or pass `oauth` to `createSky`. |
+| `SKY_ACCOUNT_NAME` | The account's name in init (`app.account_name`) and `myApps`, for apps that show whose they are. |
 | `APP_NAME`, `APP_URL` | Shown in init and emails; the origin used when running schedules. |
 | `SKY_AGENT_APPS` | For an agent app (`mcp_client`): the apps it may use here, as JSON (see **Agent apps**). Or pass `agentApps` to `createSky`. |
 

@@ -246,3 +246,18 @@ test("the page's script runs on its own when the bundler has wrapped its functio
   const { runInNewContext } = await import("node:vm");
   runInNewContext(script, { location: { hash: "#repos" }, window: { addEventListener() {} }, document: {}, fetch: async () => { throw new Error("offline"); }, setInterval() {} });
 });
+
+test("the account's name: saved in the console, else SKY_ACCOUNT_NAME, else a sample; off local mode only the setting", async () => {
+  const env = baseEnv(), w = withSky(recordingApp(), manifest);
+  const name = async (e) => (await call(e, "/api/app/init")).body.app.account_name;
+  assert.equal(await name(env), "Local account");
+  env.SKY_ACCOUNT_NAME = " Ridgeline ";
+  assert.equal(await name(env), "Ridgeline");
+  assert.equal((await consoleAct(w, env, "account.update", { name: " Studio 52 " })).body.ok, true);
+  assert.equal(await name(env), "Studio 52");
+  assert.equal((await state(w, env)).account, "Studio 52");
+  assert.equal((await call(env, "/api/app/me/apps")).body.account.name, "Studio 52");
+  await consoleAct(w, env, "account.update", { name: "" });
+  assert.equal(await name(env), "Ridgeline");
+  assert.equal(await name({ DB: env.DB }), null);
+});

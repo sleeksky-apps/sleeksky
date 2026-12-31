@@ -111,6 +111,7 @@ const DEFAULTS = {
   mailDomains: () => [],
   billing: () => ({ balance: 10, hasCard: true, ownKey: false, auto: false, amount: 10, below: 2, declines: false }),
   team: () => [],
+  account: () => ({ name: null }),
   schedules: () => ({}),
   origin: () => null,
   github: () => ({ connections: [], repos: [], links: [] }),
@@ -121,6 +122,15 @@ export async function getState(env, key) {
   return v ? v.value : DEFAULTS[key]();
 }
 export const setState = (env, key, value) => store(env).put("state", { id: `state:${key}`, value });
+
+/**
+ * The account's name, as the platform's init and myApps send it: locally the one saved in the local console (Team),
+ * else SKY_ACCOUNT_NAME, else a sample, so apps have one to show. Off local mode, SKY_ACCOUNT_NAME or null.
+ */
+export async function accountName(env) {
+  const set = String(env.SKY_ACCOUNT_NAME || "").trim() || null;
+  return localMode(env) ? (await getState(env, "account")).name || set || "Local account" : set;
+}
 
 // ---------------------------------------------------------------- phone helpers (the platform's rules, phone-core.ts)
 
@@ -397,7 +407,7 @@ async function consoleState(env, h, origin) {
     users: !!h.users, roles: Array.isArray(h.roles?.list) ? h.roles.list.map((r) => ({ id: r.id, name: r.name || r.id })) : [],
     convDomain: convDomain(env), mailFrom: env.MAIL_FROM || `noreply@${LOCAL_MAIL_DOMAIN}`, resend: !!(env.RESEND_API_KEY && env.MAIL_FROM),
     testPhone: TEST_PHONE, mail, sms, calls: calls.map((c) => ({ ...callView(env, { ...c, origin }), whisper: c.whisper ?? null, by: c.by ?? null })),
-    log, numbers, optouts, domains, mailDomains, billing, owners, team,
+    log, numbers, optouts, domains, mailDomains, billing, owners, team, account: await accountName(env),
     github: { ...github, handler: !!h.github, token: !!env.GITHUB_TOKEN },
   };
 }
@@ -593,6 +603,10 @@ async function action(name, b, env, h, origin) {
     }
 
     // ---- the team: the console's people, told to the app over POST /_sky/users as the platform tells it
+    case "account.update": {
+      await setState(env, "account", { name: String(b.name ?? "").trim().slice(0, 100) || null });
+      return { ok: true, note: `The account is called ${await accountName(env)}. The app sees it within 30 seconds.` };
+    }
     case "team.upsert": {
       const email = String(b.email || "").trim().toLowerCase();
       if (!EMAIL_RE.test(email)) throw new LocalError("Enter an email address.");
@@ -750,7 +764,9 @@ function client() {
     domains: () => `<div class="card"><h3>Add a domain</h3><div class="row"><label>Domain<input id="d-host" placeholder="studio52.localhost"></label>
 <label style="flex:0 0 180px">Kind<select id="d-kind"><option value="web">Web (site)</option><option value="mail">Mail (receives email)</option></select></label><button class="primary" id="d-add">Add</button></div>
 <p class="hint">Browsers send any *.localhost name to this computer, so a web domain like studio52.localhost opens the app with that hostname, the way a custom domain does on the platform.</p></div>`,
-    team: () => `<div class="card"><h3>Add someone to the team</h3><div class="row"><label>Email<input id="t-email" placeholder="jo@example.com"></label><label>Name<input id="t-name"></label>
+    team: () => `<div class="card"><h3>Account name</h3><div class="row"><label>Name<input id="a-name" maxlength="100" value="${h(S.account)}"></label>
+<button class="primary" id="a-save">Save</button></div><p class="hint">Apps that show whose they are get it from init (app.account_name). Save it empty to go back to SKY_ACCOUNT_NAME, or the sample name.</p></div>
+<div class="card"><h3>Add someone to the team</h3><div class="row"><label>Email<input id="t-email" placeholder="jo@example.com"></label><label>Name<input id="t-name"></label>
 <label style="flex:0 0 130px">Account role<select id="t-role"><option>member</option><option>admin</option><option>owner</option></select></label>
 ${S.roles.length ? `<label style="flex:0 0 160px">Starts as<select id="t-initial"><option value="">(app decides)</option>${S.roles.map((r) => `<option value="${h(r.id)}">${h(r.name)}</option>`).join("")}</select></label>` : ""}
 <button class="primary" id="t-add">Add</button></div><p class="hint">${S.users ? "The app is told over POST /_sky/users, signed, as on the platform." : "The app has no users handler (withSky's users option), so it isn't told."} Signing in with an email here gives that person their team place.</p></div>`,
@@ -776,6 +792,7 @@ ${S.roles.length ? `<label style="flex:0 0 160px">Starts as<select id="t-initial
     on("c-send", () => act("call.incoming", { from: val("c-from"), to: val("c-to"), outcome: val("c-outcome"), sec: val("c-sec") }));
     on("n-add", async () => { const j = await act("number.add", { number: val("n-number") }); if (j.ok !== false) { $("#n-number").value = ""; formsFor = null; render(); } });
     on("d-add", async () => { const j = await act("domain.add", { hostname: val("d-host"), mail: val("d-kind") === "mail" }); if (j.ok !== false) $("#d-host").value = ""; });
+    on("a-save", async () => { const j = await act("account.update", { name: val("a-name") }); if (j.ok) { formsFor = null; render(); } });
     on("t-add", async () => { const j = await act("team.upsert", { email: val("t-email"), name: val("t-name"), account_role: val("t-role"), initial_role: val("t-initial") || null }); if (j.ok !== false) { $("#t-email").value = ""; $("#t-name").value = ""; } });
     on("g-add", async () => { const j = await act("repo.share", { repo: val("g-repo") }); if (j.ok !== false && !j.error) $("#g-repo").value = ""; });
     on("b-save", () => act("billing.update", { balance: val("b-balance"), amount: val("b-amount"), below: val("b-below"), hasCard: val("b-card"), auto: val("b-auto"), declines: val("b-declines"), ownKey: val("b-own") }));
